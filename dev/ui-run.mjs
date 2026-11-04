@@ -1,0 +1,43 @@
+// Headless walkthrough against dev/serve.mjs: screenshots in dist/shots.
+// node dev/ui-run.mjs [fixture] [w] [h] [tag]
+import { chromium } from 'playwright-core';
+import { mkdirSync } from 'node:fs';
+const [fixture = 'ornament.dxf', w = 1440, h = 900, tag = 'land'] = process.argv.slice(2);
+mkdirSync('dist/shots', { recursive: true });
+const b = await chromium.launch({ channel: 'chrome' });
+const p = await b.newPage({ viewport: { width: +w, height: +h } });
+const errs = [];
+p.on('pageerror', (e) => errs.push('pageerror ' + e.message));
+p.on('console', (m) => { if (m.type() === 'error') errs.push('console ' + m.text()); });
+await p.goto('http://localhost:8778/');
+if (process.env.LIGHT) await p.evaluate(() => document.documentElement.classList.add('light'));
+await p.evaluate(() => indexedDB.deleteDatabase('nclaser'));
+await p.reload();
+if (process.env.LIGHT) await p.evaluate(() => document.documentElement.classList.add('light'));
+await p.waitForSelector('[data-file]', { state: 'attached', timeout: 10000 });
+const shot = (n) => p.screenshot({ path: `dist/shots/${tag}-${n}.png` });
+await shot('0-empty');
+await p.evaluate((f) => window.dropFixture(f), fixture);
+await p.waitForTimeout(1500); console.log('state', await p.evaluate(() => JSON.stringify({ e: window.__nclaser.S.error, n: window.__nclaser.S.art?.length })));
+await p.waitForSelector('[data-art] polyline', { timeout: 15000 });
+await p.waitForTimeout(1900); await shot('1-art');
+await p.click('[data-go="2"]'); await p.waitForTimeout(500);
+await p.click('[data-material="acr3"]'); await p.waitForTimeout(300);
+const firstLayer = await p.$('[data-focus]'); await firstLayer.click({ position: { x: 200, y: 20 } }); await p.waitForTimeout(400);
+await shot('2-layers');
+await p.click('[data-go="3"]'); await p.waitForTimeout(800);
+await shot('3-place');
+// drag the artwork on the bed
+const art = await p.$('[data-drag] rect');
+const bb = await art.boundingBox();
+await p.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await p.mouse.down();
+await p.mouse.move(bb.x + bb.width / 2 + 120, bb.y + bb.height / 2 - 60, { steps: 8 }); await p.mouse.up();
+await p.waitForTimeout(400); await shot('3-place-dragged');
+await p.click('[data-act="frame"]'); await p.waitForTimeout(1500); await shot('3-framed');
+await p.click('[data-go="4"]'); await p.waitForTimeout(2500); await shot('4-preview');
+await p.click('[data-rate="50"]'); await p.waitForTimeout(3000); await shot('4-preview-later');
+await p.click('[data-act="load"]'); await p.waitForTimeout(800);
+const sent = await (await fetch('http://localhost:8778/api/dev/sent', { method: 'POST' })).json();
+console.log('sent:', sent.join(' | '));
+console.log(errs.join('\n') || 'no errors');
+await b.close();

@@ -1,0 +1,28 @@
+{
+  "id": "com.ncsender.nclaser",
+  "name": "ncLaser",
+  "version": "0.1.0",
+  "minAppVersion": "2.0.88",
+  "configUi": "config.html",
+  "author": "ncSender",
+  "description": "Turns DXF, SVG, PDF and Illustrator artwork into laser G-code: each colour becomes a layer you cut, score or engrave, with material presets, placement on the bed, framing and a burn preview.",
+  "category": "gcode-generator",
+  "repository": "https://github.com/siganberg/ncsender-plugin-nclaser",
+  "icon": "logo.png",
+  "platforms": {
+    "v2": "2.0.88",
+    "pro-v2": "2.0.149"
+  },
+  "events": [],
+  "permissions": [
+    "gcode.modify"
+  ],
+  "toolMenu": [
+    {
+      "id": "open-config",
+      "label": "ncLaser",
+      "icon": "logo.png",
+      "clientOnly": true
+    }
+  ]
+}

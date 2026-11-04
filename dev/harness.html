@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ncLaser harness</title>
+<style>
+  /* ncSender's dark theme values */
+  :root { --color-accent: #1abc9c; --color-bg: #111720; --color-surface: #1a222e; --color-surface-muted: #202a38;
+    --color-border: rgba(255,255,255,.06); --color-text-primary: #e6ecf2; --color-text-secondary: #93a2b4;
+    --color-danger: #e74c3c; --color-success: #2ecc71; --radius-medium: 16px; --radius-small: 10px; }
+  :root.light { --color-bg: #f7f9fc; --color-surface: #ffffff; --color-surface-muted: #eef2f6; --color-border: rgba(20,20,20,.08);
+    --color-text-primary: #1e2a32; --color-text-secondary: #5e6b75; }
+  body { margin: 0; background: var(--color-bg); font-family: Inter, system-ui, sans-serif; color: var(--color-text-primary); }
+  .plugin-dialog-backdrop { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.5); }
+  .plugin-dialog { background: var(--color-surface); border-radius: 16px; }
+  .harness-bar { position: fixed; top: 6px; left: 6px; z-index: 10; display: flex; gap: 6px; }
+</style>
+</head>
+<body>
+<div class="harness-bar"><button onclick="document.documentElement.classList.toggle('light')">Theme</button><button onclick="openDialog()">Open</button></div>
+<div class="plugin-dialog-backdrop" id="bd"><div class="plugin-dialog"><div class="plugin-dialog-header"><h3>ncLaser</h3></div><div class="plugin-dialog-content" id="content"></div></div></div>
+<script>
+  window.ncSender = { getApiBaseUrl: () => '' };
+  async function openDialog() {
+    const { configUI } = await (await fetch('/api/plugins/com.ncsender.nclaser/config-ui')).json();
+    const c = document.getElementById('content');
+    document.getElementById('bd').style.display = 'flex';
+    c.innerHTML = configUI;
+    c.querySelectorAll('script').forEach((old) => { const s = document.createElement('script'); s.textContent = old.textContent; old.replaceWith(s); });
+  }
+  window.addEventListener('message', (e) => { if (e.data && e.data.type === 'close-plugin-dialog') { document.getElementById('content').innerHTML = ''; document.getElementById('bd').style.display = 'none'; } });
+  // Test hook: load a fixture as if dropped
+  window.dropFixture = async (name) => {
+    const bytes = await (await fetch('/fixtures/' + name)).arrayBuffer();
+    const input = document.querySelector('[data-file]');
+    const dt = new DataTransfer(); dt.items.add(new File([bytes], name));
+    input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  openDialog();
+</script>
+</body>
+</html>

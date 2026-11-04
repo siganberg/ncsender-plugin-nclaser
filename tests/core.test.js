@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as N from '../src/core/index.js';
+import { dxf, line, circle, lwpoly, insert, ornament } from './helpers.js';
+
+const near = (a, b, tol = 1e-3) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
+
+test('DXF: layers become shapes with their layer colour', () => {
+  const r = N.readDxf(ornament());
+  assert.equal(r.shapes.length, 6);
+  const colors = new Set(r.shapes.map((s) => s.color));
+  assert.deepEqual([...colors].sort(), ['#0000ff', '#ff0000', N.readDxf(ornament()).shapes.find((s) => s.layer === 'SHADE').color].sort());
+  const bb = N.bounds(r.shapes);
+  near(bb.w, 96, 0.05); near(bb.h, 96, 0.05);
+});
+
+test('DXF: inches are read as mm', () => {
+  const r = N.readDxf(dxf({ units: 1, entities: [line('0', 0, 0, 2, 0)] }));
+  near(N.bounds(r.shapes).w, 50.8);
+  assert.equal(r.units, 'in');
+});
+
+test('DXF: a bulge of 1 is a half circle bulging the right way', () => {
+  // (0,0) -> (10,0) with bulge 1: CCW half circle, centre (5,0), below the chord
+  const r = N.readDxf(dxf({ entities: [lwpoly('0', [[0, 0, 1], [10, 0]], false)] }));
+  const pts = r.shapes[0].pts;
+  const lowest = Math.min(...pts.map((p) => p[1]));
+  near(lowest, -5, 0.02);
+  for (const p of pts) near(Math.hypot(p[0] - 5, p[1]), 5, 0.02);
+});
+
+test('DXF: a closed bulged polyline closes', () => {
+  const r = N.readDxf(dxf({ entities: [lwpoly('0', [[0, 0], [10, 0, 1], [10, 10], [0, 10]], true)] }));
+  const s = r.shapes[0];
+  assert.ok(s.closed);
+  near(N.bounds([s]).x1, 15, 0.02);
+});
+
+test('DXF: block inserts are placed, rotated and scaled', () => {
+  const r = N.readDxf(dxf({
+    blocks: [{ name: 'B', entities: [line('0', 0, 0, 10, 0)] }],
+    entities: [insert('0', 'B', 100, 50, 90, 2)],
+  }));
+  const [a, b] = r.shapes[0].pts;
+  near(a[0], 100); near(a[1], 50); near(b[0], 100); near(b[1], 70);
+});
+
+test('DXF: text is counted, not drawn', () => {
+  const r = N.readDxf(dxf({ entities: [line('0', 0, 0, 1, 1), '  0\nTEXT\n  8\n0\n 10\n0\n 20\n0\n 30\n0\n 40\n5\n  1\nHello'] }));
+  assert.equal(r.skipped.text, 1);
+});
+
+test('loose lines that meet join into one closed shape', () => {
+  const r = N.readDxf(dxf({ entities: [line('0', 0, 0, 10, 0), line('0', 10, 10, 10, 0), line('0', 10, 10, 0, 0)] }));
+  const { shapes, joined } = N.joinPaths(r.shapes);
+  assert.equal(joined, 2);
+  assert.equal(shapes.length, 1);
+  assert.ok(shapes[0].closed);
+});
+
+test('SVG path data: lines, curves, arcs and relative moves', () => {
+  const subs = N.parsePath('M10 10 h20 v20 H10 z m40 0 c0 10 20 10 20 0 a10 10 0 0 1 -20 0');
+  assert.equal(subs.length, 2);
+  assert.ok(subs[0].closed);
+  assert.deepEqual(subs[0].pts[2], [30, 30]);
+  const arcPts = subs[1].pts;
+  near(arcPts[arcPts.length - 1][0], 50); near(arcPts[arcPts.length - 1][1], 10);
+  // the arc a10 10 0 0 1 from (70,10) to (50,10) passes through (60, 20): sweep 1 is increasing angle
+  assert.ok(arcPts.some((p) => Math.abs(p[0] - 60) < 0.2 && Math.abs(p[1] - 20) < 0.2));
+});
+
+test('hatch fills the inside of a ring and not its hole', () => {
+  const ring = [{ closed: true, pts: N.circle(0, 0, 10) }, { closed: true, pts: N.circle(0, 0, 5) }];
+  const lines = N.hatch(ring, { interval: 1 });
+  const mid = lines.find((l) => l.length === 2);
+  assert.ok(mid, 'a line through the hole has two spans');
+  for (const l of lines) for (const [a, b] of l) for (const p of [a, b]) assert.ok(Math.hypot(...p) >= 4.9 && Math.hypot(...p) <= 10.01);
+  assert.equal(lines.length, 20);
+});
+
+test('hatch at 90° runs up and down', () => {
+  const sq = [{ closed: true, pts: [[0, 0], [10, 0], [10, 4], [0, 4], [0, 0]] }];
+  const lines = N.hatch(sq, { interval: 1, angle: 90 });
+  assert.equal(lines.length, 10);
+  for (const [[a, b]] of lines) near(a[0], b[0]);
+});
+
+test('cut order: shapes inside others burn first', () => {
+  const outer = { closed: true, pts: N.circle(0, 0, 20) }, inner = { closed: true, pts: N.circle(5, 0, 2) };
+  const order = N.orderPaths([outer, inner]);
+  near(N.bounds([order[0]]).w, 4, 0.01);
+});
+
+test('the ornament plans in burn order and writes laser G-code', () => {
+  const r = N.readDxf(ornament());
+  const layers = N.buildLayers(r.shapes);
+  assert.deepEqual(layers.map((L) => [L.name, L.role]), [['CUT', 'cut'], ['LINES', 'score'], ['SHADE', 'fill']]);
+  N.applyMaterial(layers, N.MATERIALS[0]);
+  const job = N.plan(r.shapes, layers, { sx: 1, sy: 1, anchor: 6, ax: 10, ay: 20 });
+  assert.deepEqual(job.layers.map((l) => l.L.name), ['SHADE', 'LINES', 'CUT']);
+  near(job.bounds.x0, 10); near(job.bounds.y0, 20);
+  const g = N.gcode(job, { name: 'ornament', maxS: 1000, air: true });
+  assert.match(g, /^; ncLaser/);
+  assert.ok(g.includes('M4 S0') && g.includes('M8') && g.trim().endsWith('M30'));
+  assert.ok(!/G0[^\n]*S[1-9]/.test(g), 'no rapid with the beam on');
+  assert.ok(/G1 [^\n]*S900/.test(g), 'cut at 90% of S1000');
+  // the cut layer runs twice per shape: the hanging hole first
+  const cut = job.layers[2].moves;
+  const firstFeed = cut.find((m) => !m.r);
+  assert.ok(Math.hypot(firstFeed.x - 58, firstFeed.y - 108) < 3, 'the small hole is cut before the outline');
+  assert.ok(job.stats.seconds > 0 && job.stats.burnLength > 0);
+});
+
+test('placement: rotate 90° about the anchor and mirror', () => {
+  const art = [{ closed: false, pts: [[0, 0], [20, 0], [20, 10]] }];
+  const bb = N.placedBounds(art, { sx: 1, sy: 1, rot: 90, anchor: 6, ax: 0, ay: 0 });
+  near(bb.w, 10); near(bb.h, 20); near(bb.x0, 0); near(bb.y0, 0);
+  const m = N.placementMatrix(art, { sx: 2, sy: 2, mirror: true, anchor: 4, ax: 100, ay: 100 });
+  const c = N.apply(m, [10, 5]);
+  near(c[0], 100); near(c[1], 100);
+});
