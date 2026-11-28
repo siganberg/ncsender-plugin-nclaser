@@ -78,11 +78,14 @@
   .ncl-toggle[aria-checked="true"]::after { left: 21px; }
   .ncl-toggle-row { height: 42px; display: flex; align-items: center; }
   .ncl-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .ncl-field label { font-size: 12px; color: var(--color-text-secondary); }
+  .ncl-field label { font-size: 12px; color: var(--color-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ncl-u { opacity: .75; }
+  /* - value + fields (ncsender-unit-input's wireSteppers), sized like the other controls */
+  .ncl-wrapper .nc-step { height: 42px; border-radius: 10px; border-color: var(--color-border); background: var(--color-surface); }
+  .ncl-wrapper .nc-step:focus-within { border-color: var(--color-accent); }
+  .ncl-wrapper .nc-step > .ncl-input { padding: 0 4px !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; text-align: center; }
+  .ncl-wrapper .nc-step-btn { flex-basis: 40px; }
   .ncl-input { width: 100% !important; padding: 10px 12px !important; border-radius: 10px !important; border: 1px solid var(--color-border) !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 15px !important; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace !important; font-variant-numeric: tabular-nums; }
-  .ncl-unit { position: relative; }
-  .ncl-unit .ncl-input { padding-right: 56px !important; }
-  .ncl-unit em { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 11px; color: var(--color-text-secondary); pointer-events: none; }
   .ncl-seg { display: flex; background: var(--color-surface); border-radius: 10px; padding: 4px; gap: 4px; }
   .ncl-seg button { flex: 1; padding: 8px 12px !important; border: 0 !important; border-radius: 8px !important; background: transparent !important; color: var(--color-text-secondary) !important; font-weight: 600 !important; font-size: 13px !important; white-space: nowrap; }
   .ncl-seg button.sel { background: var(--color-accent) !important; color: #fff !important; }
@@ -91,9 +94,6 @@
   .ncl-btn.muted { background: var(--color-surface-muted) !important; color: var(--color-text-primary) !important; font-weight: 600 !important; }
   .ncl-card .ncl-btn.muted { background: var(--color-surface) !important; }
   .ncl-btn.run { background: var(--ncl-beam) !important; }
-  .ncl-stepper { display: flex; align-items: center; gap: 6px; }
-  .ncl-stepper button { width: 40px !important; height: 40px !important; padding: 0 !important; border: 0 !important; border-radius: 10px !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 20px !important; font-weight: 600 !important; line-height: 1 !important; }
-  .ncl-stepper span { min-width: 30px; font-size: 16px; text-align: center; font-weight: 600; }
   .ncl-toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--color-text-primary); color: var(--color-surface); padding: 10px 16px; border-radius: 12px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.25); animation: ncl-enter .25s ease both; max-width: 80%; }
   .ncl-spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--color-accent) 25%, transparent); border-top-color: var(--color-accent); animation: ncl-spin .8s linear infinite; }
   @keyframes ncl-spin { to { transform: rotate(360deg); } }
@@ -137,7 +137,8 @@
   .ncl-found-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--color-surface); }
 
   /* Step 2 */
-  .ncl-presets { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+  .ncl-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ncl-presets .ncl-preset { flex: 1 1 auto; }
   .ncl-preset { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 9px !important; border-radius: 12px !important; border: 2px solid transparent !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-weight: 600 !important; font-size: 13px !important; text-align: left !important; }
   .ncl-preset small { display: block; font-weight: 500; font-size: 11px; color: var(--color-text-secondary); }
   .ncl-preset.sel { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface)) !important; }
@@ -196,12 +197,24 @@
   .ncl-load-row .ncl-btn { flex: 1; padding: 13px 16px !important; white-space: nowrap; }
   .ncl-load-row .ncl-btn.muted { flex: 0 0 auto; }
 
-  @container (max-width: 980px) { .ncl-side { width: 320px; } .ncl-layer-fields, .ncl-extra { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container (max-width: 980px) { .ncl-side { width: 320px; } }
+  @container (max-width: 1250px) { .ncl-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @container (max-width: 640px) { .ncl-layer-fields, .ncl-extra { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @container (max-width: 820px) {
     .ncl-body { flex-direction: column; }
-    .ncl-side { width: auto; }
-    .ncl-body .ncl-viewcard { flex: none; }
-    .ncl-view { flex: none; height: 420px; }
+    /* Portrait: the controls side by side in two balanced columns, the
+       picture filling what is left of the height */
+    .ncl-side { width: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; }
+    .ncl-side > :not(.ncl-card), .ncl-side > .ncl-wide { grid-column: 1 / -1; }
+    .ncl-body > .ncl-grow { flex: 1 0 auto; }
+    .ncl-body .ncl-viewcard { flex: 1 1 auto; }
+    .ncl-view { flex: 1 1 auto; min-height: 420px; }
+    /* Layers: the picture on top at a fixed height, the layers under it */
+    .ncl-side.ncl-picture { order: -1; display: flex; }
+    .ncl-side.ncl-picture .ncl-view { flex: none; height: 380px; min-height: 0; }
+    .ncl-body:has(.ncl-picture) > .ncl-grow { flex: none; }
+    /* Artwork: the drop area fills the File card beside "What we found" */
+    .ncl-side .ncl-drop-strip { flex: 1; justify-content: center; }
     .ncl-top { padding: 18px 18px 0; } .ncl-body { padding: 16px 18px; } .ncl-foot { padding: 12px 18px; }
     .ncl-top h1 { font-size: 22px; }
   }
@@ -227,7 +240,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mw1ft9bj';
+  var BUILD = '0.1.0-mwzz5u6v';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

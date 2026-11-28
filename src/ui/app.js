@@ -4,6 +4,7 @@ import { readSvg } from './svg.js';
 import { loadPdfjs } from './pdfjs.js';
 import { Sim } from './sim.js';
 import * as store from './store.js';
+import { wireUnitFields, wireSteppers, parseUnitValue, unitValueProblem } from 'ncsender-unit-input';
 
 const STEPS = ['Artwork', 'Layers', 'Place', 'Preview & Load'];
 const VECTOR = /\.(dxf|svg|pdf|ai)$/i;
@@ -55,6 +56,15 @@ export function mountApp(root, host) {
   const speedOut = (mmMin) => (S.units === 'in' ? Math.round((mmMin / 25.4) * 10) / 10 : Math.round(mmMin));
   const speedIn = (v) => (S.units === 'in' ? v * 25.4 : v);
   const speedUnit = () => (S.units === 'in' ? 'in/min' : 'mm/min');
+  // A value as field text: the user's units, no thousands separator (the
+  // unit-input parser refuses 1,200 as ambiguous)
+  const plain = (mm, d = S.units === 'in' ? 4 : 1) => { const x = S.units === 'in' ? mm / 25.4 : mm; return String(Math.round(x * 10 ** d) / 10 ** d); };
+  const imperial = () => S.units === 'in';
+  // A number field with - + buttons (wireSteppers). kind: 'length' or 'feed'
+  // (typed units read: 1/4", 6mm, 100ipm), or none for plain numbers.
+  // lim: { step, min, max } in the units shown.
+  const numField = (label, unit, attrs, value, kind, lim = {}) => `<div class="ncl-field"><label>${label}${unit ? ` <span class="ncl-u">${unit}</span>` : ''}</label><input class="ncl-input" type="text" inputmode="decimal" autocomplete="off" ${attrs} value="${value}"${kind ? ` data-unit="${kind}"` : ''}${lim.step ? ` data-step="${lim.step}"` : ''}${lim.min != null ? ` data-min="${lim.min}"` : ''}${lim.max != null ? ` data-max="${lim.max}"` : ''}${lim.integer ? ' data-integer' : ''} aria-label="${label}"></div>`;
+  const lenStep = (mm, inch) => (S.units === 'in' ? inch : mm);
 
   // ---------- machine ----------
   const triple = (s) => { const v = String(s || '').split(',').map(Number); return v.length >= 2 && v.every(Number.isFinite) ? v : null; };
@@ -172,10 +182,19 @@ export function mountApp(root, host) {
   }
 
   // ---------- rendering ----------
+  // Typed units (1/4", 6mm, 100ipm, 8mm*2) become plain numbers on Enter or
+  // leaving a field; the - + buttons are wired again after every render.
+  let steppers = null;
+  wireUnitFields(root, { imperial });
   function render() {
     if (!root.isConnected) return;
     const keep = root.querySelector('[data-keep-scroll]');
     const top = keep ? keep.scrollTop : 0;
+    // The field being typed in or stepped keeps the focus through the redraw
+    const act = document.activeElement;
+    const refocus = act && root.contains(act) && act.matches('input[data-k], input[data-size], input[data-pos]')
+      ? ['data-layer', 'data-k', 'data-size', 'data-pos'].filter((a) => act.hasAttribute(a)).map((a) => `[${a}="${act.getAttribute(a)}"]`).join('') : '';
+    steppers?.unwire(); steppers = null;
     const step = S.step;
     const title = [S.art ? 'Your artwork' : 'Open your artwork', 'Choose what each colour does', 'Place it on the material', 'Watch it burn, then load it'][step - 1];
     const lede = [
@@ -206,8 +225,11 @@ export function mountApp(root, host) {
         <div class="ncl-foot">${footer()}</div>
       </section>
       ${S.toast ? `<div class="ncl-toast" role="status">${esc(S.toast)}</div>` : ''}`;
+    steppers = wireSteppers(root, { selector: 'input.ncl-input[data-step]', imperial });
     const k = root.querySelector('[data-keep-scroll]');
     if (k) k.scrollTop = top;
+    const again = refocus && root.querySelector(`input${refocus}`);
+    if (again) { again.focus({ preventScroll: true }); again.setSelectionRange?.(again.value.length, again.value.length); }
     if (step === 1 && S.art) drawArt(root.querySelector('[data-art]'), { animate: !S.drawn });
     if (step === 1 && S.art) S.drawn = true;
     if (step === 2) drawArt(root.querySelector('[data-art]'), { focus: S.focus, material: true });
@@ -218,14 +240,17 @@ export function mountApp(root, host) {
 
   function footer() {
     const back = `<button class="ncl-back" type="button" data-go="${S.step - 1}" ${S.step > 1 ? '' : 'style="visibility:hidden"'}>Back</button>`;
-    const notes = [
+    const notes = footNote();
+    const next = S.step < 4 ? `<button class="ncl-next" type="button" data-go="${S.step + 1}" ${S.art && !S.loading ? '' : 'disabled'}>Next: ${esc(STEPS[S.step])} ${ICONS.next}</button>` : '';
+    return `${back}<span class="ncl-foot-note">${esc(notes)}</span>${next}`;
+  }
+  function footNote() {
+    return [
       S.art ? `${S.art.length} shape${S.art.length === 1 ? '' : 's'} on ${S.layers.length} layer${S.layers.length === 1 ? '' : 's'}` : '',
       S.art ? `${mat().name} ${mat().sub} · ${S.layers.filter((L) => L.mode !== 'Off').length} of ${S.layers.length} layers on` : '',
       S.art ? (() => { const [w, h] = placedSize(); const b = S.job?.bounds; return `${n(w)} × ${n(h)} ${U()}${b ? ` at X ${n(b.x0)} Y ${n(b.y0)}` : ''}`; })() : '',
       S.job ? `${clock(S.job.stats.seconds)} · ${S.job.stats.moves.toLocaleString()} moves` : '',
     ][S.step - 1];
-    const next = S.step < 4 ? `<button class="ncl-next" type="button" data-go="${S.step + 1}" ${S.art && !S.loading ? '' : 'disabled'}>Next: ${esc(STEPS[S.step])} ${ICONS.next}</button>` : '';
-    return `${back}<span class="ncl-foot-note">${esc(notes)}</span>${next}`;
   }
 
   const hint = (kind, icon, text) => `<div class="ncl-hint ${kind}">${icon}<span>${text}</span></div>`;
@@ -324,7 +349,7 @@ export function mountApp(root, host) {
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
       </div>
-      <div class="ncl-col ncl-side">
+      <div class="ncl-col ncl-side ncl-picture">
         <div class="ncl-card ncl-viewcard">
           <div class="ncl-view"><svg data-art></svg>
             <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode}` : 'Tap a layer to see it here'}</span></div></div>
@@ -337,12 +362,12 @@ export function mountApp(root, host) {
   function layerCard(L) {
     const modes = L.closed ? ['Fill', 'Line', 'Off'] : ['Line', 'Off'];
     const role = L.mode === 'Fill' ? 'engrave the area' : L.mode === 'Off' ? 'skipped' : L.role === 'cut' ? 'cut through, inside shapes first' : 'follow the lines';
-    const field = (label, key, value, unit, extra = '') => `<div class="ncl-field"><label>${label}</label><div class="ncl-unit"><input class="ncl-input" inputmode="decimal" data-layer="${L.id}" data-k="${key}" value="${value}" ${extra}><em>${unit}</em></div></div>`;
+    const at = (key) => `data-layer="${L.id}" data-k="${key}"`;
     const fill = L.mode === 'Fill' ? `
       <div class="ncl-extra">
-        ${field('Line spacing', 'interval', n(L.interval, S.units === 'in' ? 4 : 2), U())}
-        ${field('Angle', 'angle', L.angle, '°')}
-        ${field('Overscan', 'overscan', n(L.overscan), U())}
+        ${numField('Line spacing', U(), at('interval'), plain(L.interval, S.units === 'in' ? 4 : 2), 'length', { step: lenStep(0.01, 0.001), min: lenStep(0.02, 0.001) })}
+        ${numField('Angle', '°', at('angle'), L.angle, null, { step: 15, min: 0, max: 180 })}
+        ${numField('Overscan', U(), at('overscan'), plain(L.overscan), 'length', { step: lenStep(0.5, 0.05), min: 0 })}
         <div class="ncl-field"><label>Both directions</label><div class="ncl-toggle-row"><button class="ncl-toggle" type="button" role="switch" aria-checked="${L.bidir}" aria-label="Both directions" data-bidir="${L.id}"></button></div></div>
       </div>` : '';
     return `
@@ -354,10 +379,10 @@ export function mountApp(root, host) {
         </div>
         ${L.mode === 'Off' ? '' : `
         <div class="ncl-layer-fields">
-          ${field('Speed', 'speed', speedOut(L.speed), speedUnit())}
-          ${field('Power', 'power', L.power, '%')}
-          <div class="ncl-field"><label>Passes</label><div class="ncl-stepper"><button type="button" data-passes="-1" data-layer="${L.id}" aria-label="Fewer passes">−</button><span class="ncl-mono">${L.passes}</span><button type="button" data-passes="1" data-layer="${L.id}" aria-label="More passes">+</button></div></div>
-          <div class="ncl-field"><label>Power at S${Math.round((L.power / 100) * S.m.maxS)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
+          ${numField('Speed', speedUnit(), at('speed'), speedOut(L.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: S.units === 'in' ? 1 : 10 })}
+          ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
+          ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
+          <div class="ncl-field" data-powerbar="${L.id}"><label>Power at S${Math.round((L.power / 100) * S.m.maxS)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
         </div>${fill}`}
       </div>`;
   }
@@ -384,13 +409,13 @@ export function mountApp(root, host) {
         <div class="ncl-card">
           <div class="ncl-label">Size and position</div>
           <div class="ncl-wh">
-            <div class="ncl-field"><label>Width</label><div class="ncl-unit"><input class="ncl-input" inputmode="decimal" data-size="w" value="${n(w)}"><em>${U()}</em></div></div>
+            ${numField('Width', U(), 'data-size="w"', plain(w), 'length', { step: lenStep(1, 0.1), min: lenStep(1, 0.1) })}
             <button class="ncl-lock ${p.lock ? 'on' : ''}" type="button" data-act="lock" aria-label="${p.lock ? 'Proportions locked' : 'Proportions free'}" title="Keep proportions">${p.lock ? ICONS.lock : ICONS.unlock}</button>
-            <div class="ncl-field"><label>Height</label><div class="ncl-unit"><input class="ncl-input" inputmode="decimal" data-size="h" value="${n(h)}"><em>${U()}</em></div></div>
+            ${numField('Height', U(), 'data-size="h"', plain(h), 'length', { step: lenStep(1, 0.1), min: lenStep(1, 0.1) })}
           </div>
           <div class="ncl-wh">
-            <div class="ncl-field"><label>X</label><div class="ncl-unit"><input class="ncl-input" inputmode="decimal" data-pos="x" value="${n(bx)}"><em>${U()}</em></div></div>
-            <div class="ncl-field"><label>Y</label><div class="ncl-unit"><input class="ncl-input" inputmode="decimal" data-pos="y" value="${n(by)}"><em>${U()}</em></div></div>
+            ${numField('X', U(), 'data-pos="x"', plain(bx), 'length', { step: lenStep(1, 0.1) })}
+            ${numField('Y', U(), 'data-pos="y"', plain(by), 'length', { step: lenStep(1, 0.1) })}
           </div>
           <div class="ncl-tools">
             <button class="ncl-icon-btn" type="button" data-act="rotate" title="Rotate 90°" aria-label="Rotate 90 degrees">${ICONS.rotate}</button>
@@ -399,7 +424,7 @@ export function mountApp(root, host) {
             <span class="ncl-row-sub" style="align-self:center">X and Y: the ${anchorTxt} point, from the bed corner</span>
           </div>
         </div>
-        <div class="ncl-card">
+        <div class="ncl-card ncl-wide">
           <div><div class="ncl-row-title">Frame the job</div><div class="ncl-row-sub">${S.m.laserMode === false ? 'Moves the head around the outline with the beam off, so you can check it fits the material.' : 'Traces the outline with the beam at 1% so you can check it fits the material.'}</div></div>
           <button class="ncl-btn ${S.framing ? 'run' : ''}" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
           ${!S.m.connected ? '<div class="ncl-row-sub">Connect to the machine to frame.</div>' : ''}
@@ -409,7 +434,7 @@ export function mountApp(root, host) {
         <div class="ncl-card ncl-viewcard"><div class="ncl-view">
           <svg data-bed></svg>
           <div class="ncl-ov tl"><span class="ncl-tag">Drag the artwork to move it</span></div>
-          <div class="ncl-ov br"><span class="ncl-tag ncl-mono">Bed ${n(bedSize()[0], 0)} × ${n(bedSize()[1], 0)} ${U()}</span></div>
+          <div class="ncl-ov tr"><span class="ncl-tag ncl-mono">Bed ${n(bedSize()[0], 0)} × ${n(bedSize()[1], 0)} ${U()}</span></div>
         </div></div>
       </div>`;
   }
@@ -419,10 +444,15 @@ export function mountApp(root, host) {
     if (!b) return;
     const [bx, by] = S.place.origin === 'bed' ? [S.place.bx, S.place.by] : workToBed(...N.anchorOf(b, S.place.anchor));
     const fx = root.querySelector('[data-pos="x"]'), fy = root.querySelector('[data-pos="y"]');
-    if (fx && document.activeElement !== fx) fx.value = n(bx);
-    if (fy && document.activeElement !== fy) fy.value = n(by);
+    if (fx && document.activeElement !== fx) fx.value = plain(bx);
+    if (fy && document.activeElement !== fy) fy.value = plain(by);
+    const [w, h] = placedSize();
+    const fw = root.querySelector('[data-size="w"]'), fh = root.querySelector('[data-size="h"]');
+    if (fw && document.activeElement !== fw) fw.value = plain(w);
+    if (fh && document.activeElement !== fh) fh.value = plain(h);
+    steppers?.refresh();
     const note = root.querySelector('.ncl-foot-note');
-    if (note) note.textContent = `${n(placedSize()[0])} × ${n(placedSize()[1])} ${U()} at X ${n(b.x0)} Y ${n(b.y0)}`;
+    if (note) note.textContent = footNote();
   }
 
   // Bed view in bed coordinates (front-left corner = 0,0), SVG y flipped
@@ -549,7 +579,6 @@ export function mountApp(root, host) {
     if (d.go) return go(+d.go);
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
-    if (d.passes) { const L = layerById(d.layer); L.passes = Math.max(1, Math.min(20, L.passes + +d.passes)); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
     if (d.anchor) { const b = S.job?.bounds; S.place.anchor = +d.anchor; if (S.place.origin === 'bed' && b) [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); return changed(); }
@@ -568,21 +597,36 @@ export function mountApp(root, host) {
     }
   });
 
-  // Typed values arrive in the user's units
-  const parse = (v) => { const x = parseFloat(String(v).replace(',', '.')); return Number.isFinite(x) ? x : null; };
+  // Typed values arrive in the user's units. Unit fields read 1/4", 6mm,
+  // 100ipm and sums (the shared unit-input parser); the others plain numbers.
+  const parse = (t) => {
+    const s = String(t.value).trim();
+    if (t.dataset.unit) return parseUnitValue(s, imperial(), t.dataset.unit);
+    if (!/^[-+]?(\d+([.,]\d*)?|[.,]\d+)$/.test(s)) return null;
+    const x = Number(s.replace(',', '.'));
+    return Number.isFinite(x) ? x : null;
+  };
   root.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('[data-file]')) return openFile(t.files[0]);
-    const v = parse(t.value);
+    if (!t.matches('input.ncl-input')) return;
+    const v = parse(t);
+    if (v === null) {
+      t.setAttribute('aria-invalid', 'true');
+      return flash(unitValueProblem(t.value) || `“${t.value}” isn’t a number${t.dataset.unit ? ' or a length like 1/4" or 6mm' : ''}.`);
+    }
+    t.removeAttribute('aria-invalid');
     if (t.dataset.k) {
       const L = layerById(t.dataset.layer);
-      if (v === null) return render();
       if (t.dataset.k === 'speed') L.speed = Math.max(1, speedIn(v));
       if (t.dataset.k === 'power') L.power = Math.max(0, Math.min(100, v));
+      if (t.dataset.k === 'passes') L.passes = Math.max(1, Math.min(20, Math.round(v)));
       if (t.dataset.k === 'interval') L.interval = Math.max(0.02, N.units.toMm(v, S.units));
       if (t.dataset.k === 'angle') L.angle = ((v % 180) + 180) % 180;
       if (t.dataset.k === 'overscan') L.overscan = Math.max(0, N.units.toMm(v, S.units));
-      return changed();
+      t.value = { speed: () => speedOut(L.speed), power: () => L.power, passes: () => L.passes, angle: () => L.angle,
+        interval: () => plain(L.interval, S.units === 'in' ? 4 : 2), overscan: () => plain(L.overscan) }[t.dataset.k]();
+      return redraw();
     }
     if (t.dataset.size && v > 0) {
       const [aw, ah] = artSize(), mm = N.units.toMm(v, S.units);
@@ -591,15 +635,36 @@ export function mountApp(root, host) {
       const s = mm / (keyX ? aw : ah);
       if (S.place.lock) S.place.sx = S.place.sy = Math.sign(s) * Math.abs(s);
       else if (keyX) S.place.sx = s; else S.place.sy = s;
-      return changed();
+      return redraw();
     }
     if (t.dataset.pos && v !== null) {
-      const b = S.job.bounds;
-      if (S.place.origin !== 'bed') { [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); S.place.origin = 'bed'; }
+      const b = S.job.bounds, moved = S.place.origin !== 'bed';
+      if (moved) { [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); S.place.origin = 'bed'; }
       if (t.dataset.pos === 'x') S.place.bx = N.units.toMm(v, S.units); else S.place.by = N.units.toMm(v, S.units);
-      return changed();
+      redraw();
+      // "Start from" now reads Bed corner: redraw it after the focus has moved on (Tab)
+      if (moved) setTimeout(render);
     }
   });
+
+  // After a typed or stepped value: the job and what shows it, without
+  // rebuilding the fields (the focus, Tab and the - + buttons stay put).
+  function redraw() {
+    refreshJob();
+    if (S.step === 2) {
+      for (const L of S.layers) {
+        const f = root.querySelector(`[data-powerbar="${L.id}"]`);
+        if (!f) continue;
+        f.querySelector('label').textContent = `Power at S${Math.round((L.power / 100) * S.m.maxS)}`;
+        f.querySelector('.ncl-power i').style.width = `${L.power}%`;
+      }
+      drawArt(root.querySelector('[data-art]'), { focus: S.focus, material: true });
+    }
+    if (S.step === 3) { drawBed(); updatePlaceFields(); }
+    const note = root.querySelector('.ncl-foot-note');
+    if (note) note.textContent = footNote();
+    steppers?.refresh();
+  }
 
   function keepOnBed() {
     const b = S.job?.bounds;
@@ -683,9 +748,18 @@ export function mountApp(root, host) {
     S.framing = false; render();
   }
 
+  // A short message at the bottom. Drawn on its own, not by render(), so a
+  // field with a mistake keeps its text, its red frame and the focus.
   function flash(text) {
-    S.toast = text; render();
-    setTimeout(() => { if (S.toast === text) { S.toast = ''; render(); } }, 3200);
+    S.toast = text;
+    showToast();
+    setTimeout(() => { if (S.toast === text) { S.toast = ''; showToast(); } }, 3200);
+  }
+  function showToast() {
+    let el = root.querySelector('.ncl-toast');
+    if (!S.toast) return el?.remove();
+    if (!el) { el = document.createElement('div'); el.className = 'ncl-toast'; el.setAttribute('role', 'status'); root.appendChild(el); }
+    el.textContent = S.toast;
   }
   const programName = () => (S.file?.name || 'artwork').replace(/\.[^.]+$/, '') + '.nc';
   function program() {
