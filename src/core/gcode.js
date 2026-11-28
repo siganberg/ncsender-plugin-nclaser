@@ -1,23 +1,72 @@
-// Laser G-code. Only G0/G1, G90/G21/G17, M4/M5, M8/M9, S and F, so it runs on
-// grblHAL, FluidNC and classic Grbl. M4 (dynamic power) scales the beam with
-// speed, so corners do not burn deeper when the machine slows down for them.
+// Laser G-code. Only G0/G1, G90/G21/G17, M4/M5, M7/M8/M9 (or M64/M65 for an
+// aux output), S and F, so it runs on grblHAL, FluidNC and classic Grbl.
+// M4 (dynamic power) scales the beam with speed, so corners do not burn
+// deeper when the machine slows down for them.
+import { sFor } from './laser.js';
+
 const f3 = (v) => { const s = (Math.round(v * 1000) / 1000).toFixed(3).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
 
-// opts: { name, maxS, air, startAt: [x, y] or null (move there at the end) }
+// Comment text the controller reads safely: printable ASCII only (accents
+// dropped, dashes and quotes made plain), never ! ? ~ (Grbl-family
+// controllers act on them anywhere in a line: feed hold, status, cycle
+// start), and at most 79 characters a line with the "; ".
+const MAX_LINE = 79;
+export function commentText(s) {
+  return String(s ?? '')
+    .replace(/[‐-―−]/g, '-').replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"')
+    .replace(/×/g, 'x').replace(/°/g, ' deg').replace(/[µμ]/g, 'u').replace(/…/g, '...')
+    .normalize('NFKD').replace(/[̀-ͯ]/g, '')
+    .replace(/[!?~]/g, '').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
+}
+// One comment, wrapped onto more lines when long (words kept whole when
+// they fit on a line)
+export function comments(s) {
+  const room = MAX_LINE - 2, out = [];
+  let line = '';
+  for (const w of commentText(s).split(' ')) {
+    for (let word = w; word.length;) {
+      const piece = word.slice(0, room);
+      word = word.slice(room);
+      if (line && line.length + 1 + piece.length > room) { out.push(line); line = piece; } else line = line ? `${line} ${piece}` : piece;
+    }
+  }
+  if (line || !out.length) out.push(line);
+  return out.map((t) => `; ${t}`);
+}
+
+// An output: 'M7' | 'M8' | 'aux:<n>' | '' (none). On and off lines.
+export function outputLine(out, on) {
+  if (out === 'M7' || out === 'M8') return on ? out : 'M9';
+  const m = /^aux:(\d+)$/.exec(out || '');
+  return m ? `${on ? 'M64' : 'M65'} P${m[1]}` : null;
+}
+
+// opts: { name, sMin, sMax (the laser's power range; maxS is the old name
+//   for sMax), air: true (M8) or an output ('M7', 'M8', 'aux:<n>', ''),
+//   laser: { name, spindle, powerMode }, focusZ (work Z to burn at, or null),
+//   imperial (G20 again at the end), startAt: [x, y] (move there at the end) }
 export function gcode(job, opts = {}) {
-  const maxS = opts.maxS > 0 ? opts.maxS : 1000;
+  const sMax = opts.sMax > 0 ? opts.sMax : opts.maxS > 0 ? opts.maxS : 1000;
+  const range = { sMin: Math.max(0, Math.min(opts.sMin || 0, sMax)), sMax };
+  const air = opts.air === true ? 'M8' : opts.air || '';
+  const laser = opts.laser || {};
   const out = [];
+  const note = (s) => out.push(...comments(s));
   const b = job.bounds;
-  out.push(`; ncLaser — ${opts.name || 'artwork'}`);
-  out.push(`; ${f3(b.w)} x ${f3(b.h)} mm at X${f3(b.x0)} Y${f3(b.y0)} (work coordinates)`);
-  out.push(`; Power: S0-S${maxS} ($30). Needs laser mode ($32=1).`);
+  note(`ncLaser - ${opts.name || 'artwork'}`);
+  note(`${f3(b.w)} x ${f3(b.h)} mm at X${f3(b.x0)} Y${f3(b.y0)} (work coordinates)`);
+  note(`${laser.name ? `${laser.name}${laser.spindle ? ` on spindle ${laser.spindle}` : ''}: ` : ''}power S${range.sMin}-S${range.sMax} = 0-100%. Needs laser mode ($32=1).`);
+  if (laser.powerMode) note(`Set the ${laser.name || 'laser'} to its ${laser.powerMode} power mode before running this.`);
+  if (laser.spindle) note(`Select the ${laser.name || 'laser'} (spindle ${laser.spindle}) before running this.`);
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
-  if (opts.air) out.push('M8');
+  if (Number.isFinite(opts.focusZ)) out.push(`G0 Z${f3(opts.focusZ)} S0`);
+  const airOn = outputLine(air, true);
+  if (airOn) out.push(airOn);
   let lastF = null, lastS = null, beam = false;
   for (const { L, moves } of job.layers) {
     if (!moves.length) continue;
-    out.push(`; ${L.name}: ${L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score'}, ${L.speed} mm/min, ${L.power}%, ${L.passes} pass${L.passes > 1 ? 'es' : ''}`);
+    note(`${L.name}: ${L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score'}, ${L.speed} mm/min, ${L.power}%, ${L.passes} pass${L.passes > 1 ? 'es' : ''}`);
     for (const m of moves) {
       if (m.r) {
         // Travel: beam off. G0 keeps it off in laser mode; S0 makes sure.
@@ -26,7 +75,7 @@ export function gcode(job, opts = {}) {
         continue;
       }
       if (!beam) { out.push('M4 S0'); beam = true; lastS = 0; }
-      const s = Math.round(m.p * maxS);
+      const s = sFor(m.p * 100, range);
       let line = `G1 X${f3(m.x)} Y${f3(m.y)}`;
       if (m.f !== lastF) { line += ` F${Math.round(m.f)}`; lastF = m.f; }
       if (s !== lastS) { line += ` S${s}`; lastS = s; }
@@ -34,8 +83,10 @@ export function gcode(job, opts = {}) {
     }
   }
   out.push('M5 S0');
-  if (opts.air) out.push('M9');
+  const airOff = outputLine(air, false);
+  if (airOff) out.push(airOff);
   if (opts.startAt) out.push(`G0 X${f3(opts.startAt[0])} Y${f3(opts.startAt[1])}`);
+  if (opts.imperial) out.push('G20');
   out.push('M30');
   return out.join('\n') + '\n';
 }

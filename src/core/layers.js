@@ -87,10 +87,14 @@ export const MATERIALS = [
   { id: 'anod', name: 'Anodized Al', sub: 'engrave', swatch: '#4a5d73', fill: [3000, 80, 1], score: [800, 80, 1], cut: [800, 80, 1] },
 ];
 
+// A material without a setting for a role (a Laser Toolbox preset tested
+// only for cutting, say) leaves those layers as they are.
 export function applyMaterial(layers, mat) {
   for (const L of layers) {
     const v = mat[L.mode === 'Fill' ? 'fill' : L.role === 'cut' ? 'cut' : 'score'];
+    if (!v) continue;
     L.speed = v[0]; L.power = v[1]; L.passes = v[2];
+    if (L.mode === 'Fill' && mat.interval > 0) L.interval = mat.interval;
   }
   return layers;
 }

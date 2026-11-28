@@ -71,6 +71,7 @@ export function mountApp(root, host) {
   async function readMachine() {
     const st = await api.get('/api/server-state').catch(() => null);
     const ms = st?.machineState || {};
+    S.m.raw = ms;
     S.m.connected = !!ms.connected;
     S.m.status = String(ms.status || '');
     S.m.mpos = triple(ms.MPos); S.m.wpos = triple(ms.WPos);
@@ -79,15 +80,27 @@ export function mountApp(root, host) {
     else if (S.m.mpos && S.m.wpos) S.m.wco = [S.m.mpos[0] - S.m.wpos[0], S.m.mpos[1] - S.m.wpos[1]];
   }
 
+  // The machine's spindles and laser mode, ncSender's Laser Mode switch (Pro)
+  // and Laser Toolbox's lasers and presets, when it is installed.
+  async function readLaser() {
+    const [settings, fw, lt] = await Promise.all([
+      api.get('/api/settings').catch(() => ({})),
+      api.get('/api/firmware').catch(() => null),
+      api.get('/api/plugins/com.tmuka.laser-toolbox/settings').catch(() => null),
+    ]);
+    S.ncs = settings || {};
+    S.units = N.units.unitsFrom(S.ncs.unitsPreference);
+    S.machine = N.laser.analyzeMachine(fw);
+    S.m.laserMode = S.machine.laserMode;
+    S.m.travel = S.machine.travel;
+    S.m.rapid = S.machine.rapid;
+    S.toolbox = N.laser.readToolbox(lt);
+    if (S.toolbox && !S.toolbox.lasers.some((l) => l.id === S.laserId)) S.laserId = S.toolbox.laserId;
+    S.m.maxS = range().sMax;
+  }
+
   (async () => {
-    const [settings, fw] = await Promise.all([api.get('/api/settings').catch(() => ({})), api.get('/api/firmware').catch(() => null)]);
-    S.units = N.units.unitsFrom(settings?.unitsPreference);
-    const fs = fw?.settings || {};
-    const val = (k) => { const v = parseFloat(fs[k]?.value ?? fs[k]); return Number.isFinite(v) ? v : null; };
-    if (val('30') > 0) S.m.maxS = val('30');
-    S.m.laserMode = val('32') === null ? null : val('32') >= 1;
-    if (val('130') > 0 && val('131') > 0) S.m.travel = [val('130'), val('131')];
-    S.m.rapid = Math.min(val('110') || 5000, val('111') || 5000);
+    await readLaser();
     await readMachine();
     render();
     const last = await store.load('last');
@@ -128,7 +141,10 @@ export function mountApp(root, host) {
       S.layers = N.buildLayers(S.art);
       if (last?.layers) for (const L of S.layers) { const o = last.layers.find((x) => x.color === L.color); if (o) Object.assign(L, pick(o)); }
       else N.applyMaterial(S.layers, mat());
-      if (last) { S.material = last.material || S.material; S.air = last.air ?? S.air; Object.assign(S.place, last.place || {}); }
+      if (last) {
+        S.material = last.material || S.material; S.air = last.air ?? S.air; Object.assign(S.place, last.place || {});
+        if (last.laserId && S.toolbox?.lasers.some((l) => l.id === last.laserId)) { S.laserId = last.laserId; S.m.maxS = range().sMax; }
+      }
       else Object.assign(S.place, { sx: 1, sy: 1, rot: 0, mirror: false });
       S.maxStep = 4;
       refreshJob();
@@ -141,20 +157,43 @@ export function mountApp(root, host) {
     render();
   }
   const pick = (o) => ({ mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan });
-  const mat = () => N.MATERIALS.find((x) => x.id === S.material) || N.MATERIALS[0];
+  // Built-in materials, then what Laser Toolbox tested with the picked laser
+  const materials = () => N.MATERIALS.concat(S.toolbox ? N.laser.toolboxMaterials(S.toolbox.presets, S.laserId) : []);
+  const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
+  // The laser burning the job: Laser Toolbox's pick, else what the firmware shows
+  const profile = () => S.toolbox?.lasers.find((l) => l.id === S.laserId) || null;
+  const spindle = () => N.laser.spindleFor(profile(), S.machine);
+  const range = () => N.laser.powerRange(profile(), spindle());
+  const sAt = (pct) => N.laser.sFor(pct, range());
+  const airOut = () => profile()?.airOut || 'M8';
+  const focusZ = () => { const p = profile(); return p?.useFocus ? (mat().focusZ ?? p.focusZ) : null; };
+  // Why the program must not run now (the spindle selected, no laser), or ''.
+  function laserBlock() {
+    const m = S.machine;
+    if (!m || m.spindles.length < 2) return '';
+    if (!spindle()) return 'This controller has no spindle that can run a laser (a PWM spindle without "Disable laser mode capability").';
+    const sel = N.laser.laserSelected(m, S.ncs, S.m.raw);
+    if (sel === false) return `The spindle is selected, not the laser: M4 would start the spindle. Turn on Laser Mode in ncSender${spindle().num ? ` (it selects spindle ${spindle().num})` : ''}, then load the program.`;
+    return '';
+  }
+  const laserUnknown = () => S.machine?.spindles.length > 1 && N.laser.laserSelected(S.machine, S.ncs, S.m.raw) === null;
 
   let saveTimer = 0;
   function remember() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => store.save('last', { name: S.file?.name, bytes: S.file?.bytes, layers: S.layers.map((L) => ({ color: L.color, ...pick(L) })), material: S.material, air: S.air, place: S.place }), 400);
+    saveTimer = setTimeout(() => store.save('last', { name: S.file?.name, bytes: S.file?.bytes, layers: S.layers.map((L) => ({ color: L.color, ...pick(L) })), material: S.material, air: S.air, place: S.place, laserId: S.laserId }), 400);
   }
 
   // ---------- placement ----------
   // Bed frame: X/Y from the bed's front-left corner. Machines homed to the
   // back-right run in negative machine coordinates.
   const bedMin = () => {
-    const t = S.m.travel || [400, 300], p = S.m.mpos || [0, 0];
-    return [p[0] <= 0 && S.m.mpos ? -t[0] : 0, p[1] <= 0 && S.m.mpos ? -t[1] : 0];
+    const t = S.m.travel || [400, 300], p = S.m.mpos || [0, 0], h = S.machine?.homing;
+    // grblHAL says which side of zero each axis runs ($22 "Set machine
+    // origin to 0" and $23); else a machine at or below 0 runs negative
+    // (Grbl's default, home at 0)
+    const neg = (i) => (h ? h[i] < 0 : p[i] <= 0 && !!S.m.mpos);
+    return [neg(0) ? -t[0] : 0, neg(1) ? -t[1] : 0];
   };
   const workToBed = (x, y) => { const b = bedMin(); return [x + S.m.wco[0] - b[0], y + S.m.wco[1] - b[1]]; };
   const bedToWork = (x, y) => { const b = bedMin(); return [x + b[0] - S.m.wco[0], y + b[1] - S.m.wco[1]]; };
@@ -203,10 +242,11 @@ export function mountApp(root, host) {
       'Size it, move it and frame it so you know it fits before the beam fires.',
       'A run of the job in the order the laser will do it, with the time it will take.',
     ][step - 1];
-    const lm = S.m.laserMode;
+    const lm = S.m.laserMode, r = range(), who = profile()?.name || (spindle()?.num ? `Spindle ${spindle().num}` : 'Laser');
     const pill = !S.m.connected ? '<span class="ncl-dot"></span>Not connected'
+      : laserBlock() ? `<span class="ncl-dot bad"></span>${esc(who)} not selected`
       : lm === false ? '<span class="ncl-dot bad"></span>Laser mode off ($32=0)'
-      : `<span class="ncl-dot ok"></span>Laser mode${lm ? ' on' : ''} · S${Math.round(S.m.maxS)}`;
+      : `<span class="ncl-dot ok"></span>${esc(who)} · S${r.sMin}–${r.sMax}`;
     root.innerHTML = `
       <nav class="ncl-rail" aria-label="Steps">
         <div class="ncl-rail-head"><div class="ncl-eyebrow">Plugin</div><div class="ncl-rail-title">ncLaser<span class="ncl-beta">Beta</span></div><div class="ncl-rail-sub">Artwork to laser G-code</div></div>
@@ -345,7 +385,8 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-grow">
         <div class="ncl-card">
           <div class="ncl-row"><div class="ncl-label">Material</div><span class="ncl-row-sub">Sets speed, power and passes for every layer</span></div>
-          <div class="ncl-presets">${N.MATERIALS.map((m) => `<button type="button" class="ncl-preset ${m.id === S.material ? 'sel' : ''}" data-material="${m.id}"><span class="ncl-mat" style="background:${m.swatch}"></span><span>${esc(m.name)}<small>${esc(m.sub)}</small></span></button>`).join('')}</div>
+          ${materialButtons(N.MATERIALS)}
+          ${S.toolbox ? (() => { const t = N.laser.toolboxMaterials(S.toolbox.presets, S.laserId); return `<div class="ncl-row"><div class="ncl-label">Tested in Laser Toolbox${profile() ? ` · ${esc(profile().name)}` : ''}</div>${t.length ? '' : '<span class="ncl-row-sub">No presets saved for this laser yet</span>'}</div>${t.length ? materialButtons(t, 'fit') : ''}`; })() : ''}
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
       </div>
@@ -355,9 +396,25 @@ export function mountApp(root, host) {
             <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode}` : 'Tap a layer to see it here'}</span></div></div>
           <div class="ncl-order"><span class="ncl-label">Burn order</span>${N.burnOrder(S.layers).map((L, i) => `${i ? '<span aria-hidden="true">→</span>' : ''}<span class="ncl-chip"><span class="ncl-sw" style="background:${L.show}"></span>${esc(L.name)}</span>`).join('')}</div>
         </div>
-        <div class="ncl-card"><div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">M8 on while the job runs</div></div>
-          <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div></div>
+        ${laserCard()}
       </div>`;
+  }
+  function materialButtons(list, cls = '') {
+    return `<div class="ncl-presets ${cls}">${list.map((m) => `<button type="button" class="ncl-preset ${m.id === S.material ? 'sel' : ''}" data-material="${esc(m.id)}"><span class="ncl-mat" style="background:${m.swatch || 'var(--ncl-material)'}"></span><span>${esc(m.name)}<small>${esc(m.sub)}</small></span></button>`).join('')}</div>`;
+  }
+  // The laser (Laser Toolbox's list when there is one), its power range and
+  // focus, and air assist on its output
+  function laserCard() {
+    const p = profile(), sp = spindle(), r = range(), lasers = S.toolbox?.lasers || [];
+    const fz = focusZ();
+    const what = [sp ? `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${esc(sp.type)})` : ''}` : '', `S${r.sMin}–${r.sMax}`, fz != null ? `focus Z ${n(fz)}` : '', p?.powerMode ? `${esc(p.powerMode)} mode` : ''].filter(Boolean).join(' · ');
+    const out = airOut();
+    return `<div class="ncl-card">
+      <div class="ncl-row"><div><div class="ncl-row-title">${esc(p?.name || 'Laser')}</div><div class="ncl-row-sub">${what}</div></div></div>
+      ${lasers.length > 1 ? `<div class="ncl-seg">${lasers.map((l) => `<button type="button" class="${l.id === S.laserId ? 'sel' : ''}" data-laser="${esc(l.id)}">${esc(l.name)}</button>`).join('')}</div>` : ''}
+      <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${out.startsWith('aux:') ? `Aux output ${out.slice(4)}` : out} on while the job runs</div></div>
+        <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
+    </div>`;
   }
   function layerCard(L) {
     const modes = L.closed ? ['Fill', 'Line', 'Off'] : ['Line', 'Off'];
@@ -382,7 +439,7 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), at('speed'), speedOut(L.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: S.units === 'in' ? 1 : 10 })}
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
-          <div class="ncl-field" data-powerbar="${L.id}"><label>Power at S${Math.round((L.power / 100) * S.m.maxS)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
+          <div class="ncl-field" data-powerbar="${L.id}"><label>Power at S${sAt(L.power)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
         </div>${fill}`}
       </div>`;
   }
@@ -497,12 +554,19 @@ export function mountApp(root, host) {
     if (tag) tag.classList.toggle('bad', out);
   }
 
+  // Whether a box in work coordinates leaves the bed (unknown bed: no)
+  function offBed(b) {
+    if (!S.m.travel || !b) return false;
+    const [x0, y0] = workToBed(b.x0, b.y0), [W, H] = bedSize();
+    return x0 < -1e-6 || y0 < -1e-6 || x0 + b.w > W + 1e-6 || y0 + b.h > H + 1e-6;
+  }
+
   // ---------- step 4 ----------
   function stepPreview() {
     const st = S.job.stats;
     const lm = S.m.laserMode === false ? hint('bad', ICONS.warn, 'Laser mode is off ($32=0). Turn it on in the firmware settings before running: without it the machine stops at every corner and the beam can scorch.') : '';
-    const b = S.job.bounds;
-    const off = (() => { const [x0, y0] = workToBed(b.x0, b.y0), [W, H] = bedSize(); return S.m.travel && (x0 < 0 || y0 < 0 || x0 + b.w > W || y0 + b.h > H); })();
+    const off = offBed(S.job.bounds), runOff = !off && offBed(S.job.reach);
+    const block = laserBlock(), p = profile(), fz = focusZ();
     return `
       <div class="ncl-col ncl-grow">
         <div class="ncl-card ncl-viewcard">
@@ -527,11 +591,16 @@ export function mountApp(root, host) {
           </div></div>
         <div class="ncl-card"><div class="ncl-label">Layers</div>
           <div class="ncl-timeline">${S.job.layers.map(({ L }, i) => `<div class="ncl-tl-row" style="--lc:${L.show}" data-tl="${i}"><span class="ncl-sw" style="background:${L.show}"></span><span class="ncl-tl-name">${esc(L.name)}</span><span class="ncl-row-sub ncl-tl-what">${L.mode === 'Fill' ? 'Engrave' : L.role === 'cut' ? 'Cut' : 'Score'}${L.passes > 1 ? ' ×' + L.passes : ''}</span><span class="ncl-bar"><i></i></span><span class="ncl-t ncl-mono">${clock(st.per[i].seconds)}</span></div>`).join('')}</div></div>
-        ${lm}${off ? hint('bad', ICONS.warn, 'Part of the job is outside the bed. Go back to Place and move it.') : ''}
-        ${hint('', ICONS.info, `Uses M4, so power follows speed in the corners.${S.air ? ' Air assist (M8) is on.' : ''} Keep the lid closed and never leave the laser running alone.`)}
+        ${block ? `${hint('bad', ICONS.warn, esc(block))}<button class="ncl-btn muted" type="button" data-act="recheck">Check again</button>` : ''}${lm}
+        ${!block && laserUnknown() ? hint('bad', ICONS.warn, `Make sure the laser${spindle()?.num ? ` (spindle ${spindle().num})` : ''} is selected before you run this: with the spindle selected, M4 would start it.`) : ''}
+        ${off ? hint('bad', ICONS.warn, 'Part of the job is outside the bed. Go back to Place and move it.') : ''}
+        ${runOff ? hint('bad', ICONS.warn, `The engraving's overscan runs past the bed's edge. Move the job in a little, or lower Overscan on the Layers step.`) : ''}
+        ${p?.powerMode ? hint('', ICONS.info, `Set the ${esc(p.name)} to its ${esc(p.powerMode)} power mode before running.`) : ''}
+        ${fz != null ? hint('', ICONS.info, `Goes to focus height Z ${n(fz)} ${U()} (beam off) before burning.`) : ''}
+        ${hint('', ICONS.info, `Uses M4, so power follows speed in the corners.${S.air ? ` Air assist (${airOut().startsWith('aux:') ? `aux ${airOut().slice(4)}` : airOut()}) is on.` : ''} Keep the lid closed and never leave the laser running alone.`)}
         <div class="ncl-load-row">
           <button class="ncl-btn muted" type="button" data-act="save">${ICONS.save}Save .nc</button>
-          <button class="ncl-btn" type="button" data-act="load" ${off ? 'disabled' : ''}>${ICONS.load}Load into ncSender</button>
+          <button class="ncl-btn" type="button" data-act="load" ${off || runOff || block ? 'disabled' : ''}>${ICONS.load}Load into ncSender</button>
         </div>
       </div>`;
   }
@@ -566,6 +635,13 @@ export function mountApp(root, host) {
     S.step = k;
     if (k === 4) refreshJob();
     render();
+    // Laser Mode or the laser may have changed in ncSender meanwhile
+    if (k === 4) recheck();
+  }
+  async function recheck() {
+    const before = JSON.stringify([laserBlock(), range(), S.m.laserMode, laserUnknown()]);
+    await readLaser(); await readMachine();
+    if (S.step === 4 && JSON.stringify([laserBlock(), range(), S.m.laserMode, laserUnknown()]) !== before) { refreshJob(); render(); }
   }
   const changed = () => { refreshJob(); render(); };
   const layerById = (id) => S.layers.find((L) => L.id === id);
@@ -577,6 +653,7 @@ export function mountApp(root, host) {
     if (!t || t.disabled) return;
     const d = t.dataset;
     if (d.go) return go(+d.go);
+    if (d.laser) { S.laserId = d.laser; S.m.maxS = range().sMax; if (!materials().some((m) => m.id === S.material)) S.material = N.MATERIALS[0].id; return changed(); }
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
@@ -591,6 +668,7 @@ export function mountApp(root, host) {
       case 'mirror': S.place.mirror = !S.place.mirror; return changed();
       case 'center': return centerOnBed();
       case 'frame': return frame();
+      case 'recheck': return recheck().then(() => { render(); flash(laserBlock() ? 'Still the spindle: turn on Laser Mode in ncSender.' : 'The laser is selected.'); });
       case 'play': sim.toggle(); return;
       case 'load': return loadProgram(t);
       case 'save': return saveProgram(t);
@@ -655,7 +733,7 @@ export function mountApp(root, host) {
       for (const L of S.layers) {
         const f = root.querySelector(`[data-powerbar="${L.id}"]`);
         if (!f) continue;
-        f.querySelector('label').textContent = `Power at S${Math.round((L.power / 100) * S.m.maxS)}`;
+        f.querySelector('label').textContent = `Power at S${sAt(L.power)}`;
         f.querySelector('.ncl-power i').style.width = `${L.power}%`;
       }
       drawArt(root.querySelector('[data-art]'), { focus: S.focus, material: true });
@@ -731,7 +809,11 @@ export function mountApp(root, host) {
     const b = S.job.bounds;
     const f3 = (v) => (Math.round(v * 1000) / 1000).toString();
     const corners = [[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1], [b.x0, b.y0]];
-    const beam = S.m.laserMode ? Math.max(1, Math.round(S.m.maxS * 0.01)) : 0;
+    await readLaser();
+    const block = laserBlock();
+    if (block) { render(); return flash(block); }
+    const sure = S.machine && (S.machine.spindles.length < 2 || N.laser.laserSelected(S.machine, S.ncs, S.m.raw) === true);
+    const beam = S.m.laserMode && sure ? Math.max(1, sAt(1)) : 0;
     const back = S.place.origin === 'laser' && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : null;
     S.framing = true; render(); watchMachine(true);
     try {
@@ -764,12 +846,20 @@ export function mountApp(root, host) {
   const programName = () => (S.file?.name || 'artwork').replace(/\.[^.]+$/, '') + '.nc';
   function program() {
     refreshJob();
-    return N.gcode(S.job, { name: S.file?.name, maxS: S.m.maxS, air: S.air });
+    const p = profile(), r = range();
+    return N.gcode(S.job, {
+      name: S.file?.name, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
+      laser: { name: p?.name || '', spindle: spindle()?.num || 0, powerMode: p?.powerMode || '' },
+      focusZ: focusZ(), imperial: S.units === 'in',
+    });
   }
   async function loadProgram(btn) {
     btn.disabled = true;
     try {
-      if (S.place.origin === 'laser') { await readMachine(); refreshJob(); }
+      await readLaser(); await readMachine(); refreshJob();
+      const block = laserBlock();
+      if (block) { render(); throw new Error(block); }
+      if (offBed(S.job.reach)) { render(); throw new Error('the job runs off the bed'); }
       const res = await api.post('/api/gcode-files/load-temp', { filename: programName(), content: program() });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
       close();

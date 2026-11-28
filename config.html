@@ -139,6 +139,7 @@
   /* Step 2 */
   .ncl-presets { display: flex; flex-wrap: wrap; gap: 8px; }
   .ncl-presets .ncl-preset { flex: 1 1 auto; }
+  .ncl-presets.fit .ncl-preset { flex: 0 1 auto; }
   .ncl-preset { flex-shrink: 0; display: flex; align-items: center; gap: 10px; padding: 9px 14px 9px 9px !important; border-radius: 12px !important; border: 2px solid transparent !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-weight: 600 !important; font-size: 13px !important; text-align: left !important; }
   .ncl-preset small { display: block; font-weight: 500; font-size: 11px; color: var(--color-text-secondary); }
   .ncl-preset.sel { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface)) !important; }
@@ -240,7 +241,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mwzz5u6v';
+  var BUILD = '0.1.0-mwzzgghn';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

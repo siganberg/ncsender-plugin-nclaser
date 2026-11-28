@@ -146,7 +146,10 @@ export function plan(art, layers, placement, { rapid = 5000 } = {}) {
     }
     out.push({ L, moves });
   }
-  return { layers: out, matrix: m, placed, bounds: bounds(placed), rapid, stats: stats(out, rapid) };
+  // reach: everywhere the head goes, overscan lead-ins and run-outs
+  // included (they run past the artwork's bounds: the travel check needs it)
+  const reach = bounds([{ pts: out.flatMap(({ moves }) => moves.map((mv) => [mv.x, mv.y])) }]);
+  return { layers: out, matrix: m, placed, bounds: bounds(placed), reach: reach.w || reach.h ? reach : bounds(placed), rapid, stats: stats(out, rapid) };
 }
 
 export function stats(layerMoves, rapid = 5000) {
