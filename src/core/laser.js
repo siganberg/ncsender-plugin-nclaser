@@ -186,3 +186,33 @@ export function laserSelected(machine, ncs, ms) {
   if (near(dx, 0) && near(dy, 0)) return false;
   return null;
 }
+
+// The lasers in ncSender's Tool Library (GET /api/tools): a tool typed
+// 'laser', or with "laser" in its name or SKU.
+export function laserTools(tools) {
+  return (Array.isArray(tools) ? tools : []).filter((t) => t && (String(t.type || '').toLowerCase() === 'laser'
+    || /laser/i.test(String(t.name || '')) || /laser/i.test(String(t.sku ?? t.metadata?.sku ?? ''))));
+}
+const words = (s) => ` ${String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
+
+// The lasers to offer: the Tool Library decides which exist (one there, no
+// choice to make); Laser Toolbox's settings for one attach by its name
+// appearing in the tool's name, SKU or notes ("K60" in "LT-K60"). A tool
+// Laser Toolbox doesn't know burns with the firmware's laser spindle and M8
+// air. No laser in the Tool Library: Laser Toolbox's picked laser alone.
+// The Tool Library unreadable (tools not a list): Laser Toolbox's list.
+// Returns { lasers: [profile], laserId }.
+export function resolveLasers(tools, toolbox) {
+  const tb = (toolbox && toolbox.lasers) || [], picked = toolbox && toolbox.laserId;
+  if (!Array.isArray(tools)) return { lasers: tb, laserId: tb.some((l) => l.id === picked) ? picked : tb[0]?.id ?? null };
+  const used = new Set();
+  const lasers = laserTools(tools).map((t) => {
+    const hay = words([t.name, t.sku ?? t.metadata?.sku, t.metadata?.notes].join(' '));
+    const m = tb.find((l) => !used.has(l.id) && words(l.name).trim() && hay.includes(words(l.name)));
+    if (m) { used.add(m.id); return { ...m, tool: String(t.name || '') }; }
+    return { id: `tool:${t.id ?? t.toolId ?? t.name}`, name: String(t.name || 'Laser'), tool: String(t.name || ''), spindle: null, sMin: null, sMax: null,
+      airOut: 'M8', focusZ: null, useFocus: false, powerMode: '', modes: '', moduleOut: '', moduleDelay: 0 };
+  });
+  if (!lasers.length) { const one = tb.find((l) => l.id === picked) || tb[0]; return { lasers: one ? [one] : [], laserId: one ? one.id : null }; }
+  return { lasers, laserId: lasers.some((l) => l.id === picked) ? picked : lasers[0].id };
+}

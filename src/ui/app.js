@@ -88,11 +88,12 @@ export function mountApp(root, host) {
   // The machine's spindles and laser mode, ncSender's Laser Mode switch (Pro)
   // and Laser Toolbox's lasers and presets, when it is installed.
   async function readLaser() {
-    const [settings, fw, lt, own] = await Promise.all([
+    const [settings, fw, lt, own, tools] = await Promise.all([
       api.get('/api/settings').catch(() => ({})),
       api.get('/api/firmware').catch(() => null),
       api.get('/api/plugins/com.tmuka.laser-toolbox/settings').catch(() => null),
       api.get('/api/plugins/com.ncsender.nclaser/settings').catch(() => null),
+      api.get('/api/tools').catch(() => null),
     ]);
     S.ncs = settings || {};
     S.units = N.units.unitsFrom(S.ncs.unitsPreference);
@@ -102,7 +103,10 @@ export function mountApp(root, host) {
     S.m.rapid = S.machine.rapid;
     S.toolbox = N.laser.readToolbox(lt);
     if (own && typeof own === 'object') { S.own = own; S.presets = N.laser.readPresets(own.presets); S.ownRead = true; }
-    if (S.toolbox && !S.toolbox.lasers.some((l) => l.id === S.laserId)) S.laserId = S.toolbox.laserId;
+    // Which lasers there are: the Tool Library's (Laser Toolbox's settings attach by name)
+    const lz = N.laser.resolveLasers(tools, S.toolbox);
+    S.lasers = lz.lasers;
+    if (!S.lasers.some((l) => l.id === S.laserId)) S.laserId = lz.laserId;
     S.m.maxS = range().sMax;
   }
 
@@ -168,7 +172,7 @@ export function mountApp(root, host) {
       }
       if (last) {
         S.material = last.material || S.material; S.air = last.air ?? S.air; Object.assign(S.place, last.place || {});
-        if (last.laserId && S.toolbox?.lasers.some((l) => l.id === last.laserId)) { S.laserId = last.laserId; S.m.maxS = range().sMax; }
+        if (last.laserId && S.lasers?.some((l) => l.id === last.laserId)) { S.laserId = last.laserId; S.m.maxS = range().sMax; }
       }
       else Object.assign(S.place, { sx: 1, sy: 1, rot: 0, mirror: false });
       S.maxStep = 4;
@@ -187,7 +191,9 @@ export function mountApp(root, host) {
   const materials = () => N.MATERIALS.concat(ownMaterials(), S.toolbox ? N.laser.toolboxMaterials(S.toolbox.presets, S.laserId) : []);
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
   // The laser burning the job: Laser Toolbox's pick, else what the firmware shows
-  const profile = () => S.toolbox?.lasers.find((l) => l.id === S.laserId) || null;
+  const profile = () => S.lasers?.find((l) => l.id === S.laserId) || null;
+  // The laser's name beside presets and the focus only when there is a choice
+  const whichLaser = () => (S.lasers?.length > 1 && profile() ? ` · ${esc(profile().name)}` : '');
   const spindle = () => N.laser.spindleFor(profile(), S.machine);
   const range = () => N.laser.powerRange(profile(), spindle());
   const sAt = (pct) => N.laser.sFor(pct, range());
@@ -439,8 +445,8 @@ export function mountApp(root, host) {
         <div class="ncl-card">
           <div class="ncl-row"><div class="ncl-label">Material</div><span class="ncl-row-sub">Sets speed, power and passes for every layer</span></div>
           ${materialButtons(N.MATERIALS)}
-          ${ownMaterials().length ? `<div class="ncl-row"><div class="ncl-label">Your presets${profile() ? ` · ${esc(profile().name)}` : ''}</div><span class="ncl-row-sub">From Calibrate</span></div>${materialButtons(ownMaterials(), 'fit')}` : ''}
-          ${S.toolbox ? (() => { const t = N.laser.toolboxMaterials(S.toolbox.presets, S.laserId); return `<div class="ncl-row"><div class="ncl-label">Tested in Laser Toolbox${profile() ? ` · ${esc(profile().name)}` : ''}</div>${t.length ? '' : '<span class="ncl-row-sub">No presets saved for this laser yet</span>'}</div>${t.length ? materialButtons(t, 'fit') : ''}`; })() : ''}
+          ${ownMaterials().length ? `<div class="ncl-row"><div class="ncl-label">Your presets${whichLaser()}</div><span class="ncl-row-sub">From Calibrate</span></div>${materialButtons(ownMaterials(), 'fit')}` : ''}
+          ${S.toolbox ? (() => { const t = N.laser.toolboxMaterials(S.toolbox.presets, S.laserId); return `<div class="ncl-row"><div class="ncl-label">Tested in Laser Toolbox${whichLaser()}</div>${t.length ? '' : '<span class="ncl-row-sub">No presets saved for this laser yet</span>'}</div>${t.length ? materialButtons(t, 'fit') : ''}`; })() : ''}
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
       </div>
@@ -459,7 +465,7 @@ export function mountApp(root, host) {
   // The laser (Laser Toolbox's list when there is one), its power range and
   // focus, and air assist on its output
   function laserCard() {
-    const p = profile(), sp = spindle(), r = range(), lasers = S.toolbox?.lasers || [];
+    const p = profile(), sp = spindle(), r = range(), lasers = S.lasers || [];
     const fz = focusZ();
     const what = [sp ? `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${esc(sp.type)})` : ''}` : '', `S${r.sMin}–${r.sMax}`, fz != null ? `focus Z ${n(fz)}${focusOn() ? ' (focus ladder)' : ''}` : '', p?.powerMode ? `${esc(p.powerMode)} mode` : ''].filter(Boolean).join(' · ');
     const out = airOut();
@@ -898,7 +904,7 @@ export function mountApp(root, host) {
   function focusCard() {
     const sv = S.t.save, cur = ownFocus(), who = profile()?.name || 'the laser';
     return `<div class="ncl-card" data-save-card>
-      <div class="ncl-label">Focus height${profile() ? ` · ${esc(profile().name)}` : ''}</div>
+      <div class="ncl-label">Focus height${whichLaser()}</div>
       ${sv ? `<div class="ncl-row-sub">The line at Z ${zLabel(sv.z)} ${U()} is the thinnest: the laser is in focus ${zLabel(sv.z)} ${U()} above Z0.</div>
         <button class="ncl-btn" type="button" data-act="savefocus" ${cur === sv.z ? 'disabled' : ''}>${cur === sv.z ? `Saved: ${esc(who)}’s focus height` : `Use Z ${zLabel(sv.z)} ${U()} as ${esc(who)}’s focus height`}</button>`
         : '<div class="ncl-row-sub">After the burn, tap the thinnest line: its height becomes the focus, and programs go there (beam off) before burning.</div>'}
@@ -911,7 +917,7 @@ export function mountApp(root, host) {
     const sv = S.t.save, mine = S.presets.map((p, i) => ({ p, i })).filter(({ p }) => !p.laserId || !S.laserId || p.laserId === S.laserId);
     const list = mine.length ? `<div class="ncl-saved">${mine.map(({ p, i }) => `<span class="ncl-chip">${esc(p.material)} · ${esc(p.op)} ${p.power}% ${speedLabel(p.feed)} ${speedUnit()}${p.passes > 1 ? ` ×${p.passes}` : ''}<button type="button" class="ncl-chip-x" data-delpreset="${esc(presetKey(p))}" aria-label="Remove ${esc(p.material)} ${esc(p.op)}">×</button></span>`).join('')}</div>` : '';
     return `<div class="ncl-card" data-save-card>
-      <div class="ncl-label">Save a preset${profile() ? ` · ${esc(profile().name)}` : ''}</div>
+      <div class="ncl-label">Save a preset${whichLaser()}</div>
       ${sv ? `<div class="ncl-trio">
           ${numField('Power', '%', 'data-save="power"', sv.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Speed', speedUnit(), 'data-save="speed"', speedOut(sv.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: 1 })}

@@ -205,3 +205,27 @@ test('module power on an output: on and a wait before the beam, off at the end; 
 test('fractions and symbols in comments stay readable', () => {
   assert.equal(N.commentText('½ in × ¾ in, 45°'), '1/2 in x 3/4 in, 45 deg');
 });
+
+test('the Tool Library decides which lasers exist; Laser Toolbox settings attach by name', () => {
+  const tb = N.laser.readToolbox({ laserId: 'r2', lasers: [{ id: 'laser0', name: 'K60', airOut: 'aux:1', mode: '40 W' }, { id: 'r2', name: 'R2', sMax: 900 }] });
+  const k60tool = { id: 7, name: 'LaserTree 60W laser module', type: 'flat', metadata: { notes: 'Laser Module\nLT-K60\nWavelength 450nm', sku: 'LaserTree' } };
+  const bit = { id: 1, name: '1/4" Compression bit', type: 'flat', metadata: { notes: '' } };
+  // one laser tool (the K60): only it, with Laser Toolbox's K60 settings, even though Laser Toolbox picked the R2
+  let r = N.laser.resolveLasers([bit, k60tool], tb);
+  assert.deepEqual(r.lasers.map((l) => [l.id, l.name, l.airOut]), [['laser0', 'K60', 'aux:1']]);
+  assert.equal(r.laserId, 'laser0');
+  // a second laser tool appears: both, and the picker would show
+  const r2tool = { id: 9, name: 'xTool R2 IR laser 2W', type: 'flat', metadata: { notes: '' } };
+  r = N.laser.resolveLasers([k60tool, bit, r2tool], tb);
+  assert.deepEqual(r.lasers.map((l) => l.id), ['laser0', 'r2']);
+  assert.equal(r.laserId, 'r2', "Laser Toolbox's pick when it is there");
+  // a laser tool Laser Toolbox doesn't know: its own plain profile (firmware spindle, M8 air)
+  r = N.laser.resolveLasers([{ id: 4, name: 'Diode laser 10W', type: 'laser' }], tb);
+  assert.deepEqual(r.lasers.map((l) => [l.id, l.name, l.airOut, l.spindle]), [['tool:4', 'Diode laser 10W', 'M8', null]]);
+  // no laser in the Tool Library: Laser Toolbox's picked one alone; unreadable: Laser Toolbox's list
+  assert.deepEqual(N.laser.resolveLasers([bit], tb).lasers.map((l) => l.id), ['r2']);
+  assert.deepEqual(N.laser.resolveLasers(null, tb).lasers.map((l) => l.id), ['laser0', 'r2']);
+  assert.deepEqual(N.laser.resolveLasers([], null), { lasers: [], laserId: null });
+  // "R2" must be a word: not matched inside "R25"
+  assert.equal(N.laser.resolveLasers([{ id: 5, name: 'Laser R25 head' }], tb).lasers[0].id, 'tool:5');
+});
