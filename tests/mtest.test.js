@@ -99,18 +99,19 @@ test('scored and cut cells keep a gap, so no edge is burned twice', () => {
 });
 
 // Walks a program's Z words in order: [z, ...] with the line they're on
-const zMoves = (g) => g.split('\n').map((l, i) => ({ l, i, z: /\bZ(-?[\d.]+)/.exec(l) })).filter((x) => x.z).map((x) => ({ z: +x.z[1], line: x.l, i: x.i }));
+const zMoves = (g) => g.split('\n').map((l, i) => ({ l, i, z: /\bZ(-?[\d.]+)/.exec(l) })).filter((x) => x.z && !x.l.startsWith(';')).map((x) => ({ z: +x.z[1], line: x.l, i: x.i }));
 
 test('focus ladder: every height at or above Z0, only up, the first line where the head is', () => {
   const zs = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
   const t = N.focusLadder({ zs, length: 40, spacing: 4, power: 20, speed: 1500, labels: true });
   const job = N.plan(t.art, t.layers, { anchor: 6, ax: 10, ay: 20 });
-  const g = N.gcode(job, { name: 'focus ladder', sMax: 1000, startZ: 0 });
+  const g = N.gcode(job, { name: 'focus ladder', sMax: 1000, zUp: true });
   const moves = zMoves(g);
-  assert.deepEqual(moves.map((m) => m.z), [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4], 'no move to Z0: the first line burns where the head is');
-  for (let k = 1; k < moves.length; k++) assert.ok(moves[k].z > moves[k - 1].z, 'only up');
-  assert.ok(moves.every((m) => m.z >= 0));
-  assert.ok(moves.every((m) => /^G0 Z[\d.]+ S0$/.test(m.line)), 'Z moves are rapids with the beam off');
+  assert.deepEqual(moves.map((m) => m.z), [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5], 'no move to Z0; then a step up for each line');
+  assert.ok(moves.every((m) => m.z > 0), 'only up');
+  const lines0 = g.split('\n');
+  assert.ok(moves.every((m) => /^G91 G0 Z[\d.]+ S0$/.test(m.line) && lines0[m.i + 1] === 'G90'), 'relative rapids with the beam off, back to G90 at once');
+  assert.ok(/Start with the laser at Z0/.test(g), 'the program says where to start');
   // each rung's line and label burn at its own height: nothing burns after the next Z move that belongs lower
   const lines = g.split('\n');
   const firstBurn = lines.findIndex((l) => /^G1 .*S200\b/.test(l));
@@ -126,7 +127,18 @@ test('focus ladder: heights below Z0 are left out, out of order ones sorted, lab
   const b = N.bounds(t.art);
   assert.ok(Math.abs(b.x0) < 1e-9 && Math.abs(b.y0) < 1e-9);
   const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
-  assert.deepEqual(zMoves(N.gcode(job, { startZ: 0 })).map((m) => m.z), [0.5, 1]);
+  assert.deepEqual(zMoves(N.gcode(job, { zUp: true })).map((m) => m.z), [0.5, 0.5]);
+  // a ladder never takes a focus move, and a layer below the last one is refused
+  assert.throws(() => N.gcode(job, { zUp: true, focusZ: 2 }), /no focus move/);
+  const down = { ...job, layers: [...job.layers].reverse() };
+  assert.throws(() => N.gcode(down, { zUp: true }), /only moves up/);
+});
+
+test('absolute layer heights count from the focus height when there is one', () => {
+  const t = N.focusLadder({ zs: [0, 1], length: 20, spacing: 4, power: 10, speed: 1000, labels: false });
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  const g = N.gcode(job, { focusZ: 1, startZ: 0 });
+  assert.deepEqual(zMoves(g).map((m) => m.z), [1, 0, 1], 'focus Z1 first, then the Z0 layer is a real move (not skipped as if still at the start), then Z1');
 });
 
 test('the other tests and artwork never move Z on their own', () => {

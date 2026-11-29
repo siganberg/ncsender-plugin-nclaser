@@ -49,7 +49,10 @@ export function outputLine(out, on) {
 //   wait of delay seconds for it to come up, and off at the end),
 //   imperial (G20 again at the end), startAt: [x, y] (move there at the end),
 //   startZ (the work Z the head is at when it starts: a layer with its own z
-//   moves there first, beam off, only when it differs) }
+//   moves there first, beam off, only when it differs),
+//   zUp (the focus ladder: each layer's z is reached by a relative move up,
+//   G91 G0 Z+step, so the program can only ever go up from wherever the head
+//   starts, run now or saved and run later; a move down throws) }
 export function gcode(job, opts = {}) {
   const sMax = opts.sMax > 0 ? opts.sMax : opts.maxS > 0 ? opts.maxS : 1000;
   const range = { sMin: Math.max(0, Math.min(opts.sMin || 0, sMax)), sMax };
@@ -63,6 +66,10 @@ export function gcode(job, opts = {}) {
   note(`${laser.name ? `${laser.name}${laser.spindle ? ` on spindle ${laser.spindle}` : ''}: ` : ''}power S${range.sMin}-S${range.sMax} = 0-100%. Needs laser mode ($32=1).`);
   if (laser.powerMode) note(`Set the ${laser.name || 'laser'} to its ${laser.powerMode} power mode before running this.`);
   if (laser.spindle) note(`Select the ${laser.name || 'laser'} (spindle ${laser.spindle}) before running this.`);
+  if (opts.zUp) {
+    if (Number.isFinite(opts.focusZ)) throw new Error('the focus ladder starts where the head is: no focus move');
+    note('Start with the laser at Z0 over the scrap. The first line burns there; each next one moves up by its step (relative moves), never down.');
+  }
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
   if (Number.isFinite(opts.focusZ)) out.push(`G0 Z${f3(opts.focusZ)} S0`);
@@ -74,12 +81,20 @@ export function gcode(job, opts = {}) {
   }
   const airOn = outputLine(air, true);
   if (airOn && airOn !== mod) out.push(airOn);
-  let lastF = null, lastS = null, beam = false, lastZ = Number.isFinite(opts.startZ) ? opts.startZ : null;
+  let lastF = null, lastS = null, beam = false;
+  let lastZ = Number.isFinite(opts.focusZ) ? opts.focusZ : Number.isFinite(opts.startZ) ? opts.startZ : opts.zUp ? 0 : null;
   for (const { L, moves } of job.layers) {
     if (!moves.length) continue;
     note(`${L.name}: ${L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score'}, ${L.speed} mm/min, ${L.power}%, ${L.passes} pass${L.passes > 1 ? 'es' : ''}`);
     // A layer at its own height (the focus ladder): Z with the beam off
-    if (Number.isFinite(L.z) && L.z !== lastZ) { out.push(`G0 Z${f3(L.z)} S0`); lastZ = L.z; lastS = 0; }
+    if (Number.isFinite(L.z) && L.z !== lastZ) {
+      if (opts.zUp) {
+        const dz = L.z - lastZ;
+        if (!(dz > 0)) throw new Error(`the focus ladder only moves up (Z${f3(lastZ)} to Z${f3(L.z)})`);
+        out.push(`G91 G0 Z${f3(dz)} S0`, 'G90');
+      } else out.push(`G0 Z${f3(L.z)} S0`);
+      lastZ = L.z; lastS = 0;
+    }
     for (const m of moves) {
       if (m.r) {
         // Travel: beam off. G0 keeps it off in laser mode; S0 makes sure.

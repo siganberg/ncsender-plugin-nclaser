@@ -47,7 +47,7 @@ export function materialTest(p) {
   const role = p.op === 'cut' || p.op === 'through' ? 'cut' : 'score';
   // Columns: powers, or (a cut-through test, p.passesList) passes at one power
   const cols = p.passesList
-    ? p.passesList.map((n) => ({ power: p.powers[0], passes: Math.max(1, n), label: `X${n}` }))
+    ? p.passesList.map((n) => ({ power: p.powers[0], passes: Math.max(1, n), label: String(n) }))
     : p.powers.map((pw) => ({ power: pw, passes: Math.max(1, p.passes || 1), label: `${pw}%` }));
   p.speeds.forEach((speed, r) => {
     cols.forEach(({ power, passes }, c) => {
@@ -101,10 +101,10 @@ export function materialTest(p) {
 //   label), labels }. Returns { art, layers, cells (rungs: { r, z, x, y, w,
 //   h }), size, zs }.
 export function focusLadder(p) {
-  const h = p.textH || 3, pad = 2, zt = p.zText || ((z) => String(Math.round(z * 100) / 100));
+  const pad = 2, zt = p.zText || ((z) => String(Math.round(z * 100) / 100));
   const zs = [...new Set(p.zs.filter((z) => Number.isFinite(z) && z >= 0))].sort((a, b) => a - b);
+  const spacing = Math.max(p.spacing, 1), h = Math.min(p.textH || 3, spacing * 0.7);
   const left = p.labels === false ? 0 : Math.max(...zs.map((z) => textWidth(zt(z), h))) + pad;
-  const spacing = Math.max(p.spacing, p.labels === false ? 1 : h + 1);
   const art = [], layers = [], cells = [];
   zs.forEach((z, r) => {
     const y = r * spacing, color = cellColor(r, 15);

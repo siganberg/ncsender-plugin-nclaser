@@ -112,13 +112,13 @@ export function mountApp(root, host) {
     render();
     const lastTest = await store.load('test');
     // Inch users start from round inch values: speeds to 5 in/min, 0.4 in cells
-    if (!lastTest?.ops && S.units === 'in') {
-      for (const k of N.TEST_OPS) for (const f of ['sFrom', 'sTo']) S.t.ops[k][f] = Math.max(5, Math.round(S.t.ops[k][f] / 25.4 / 5) * 5) * 25.4;
-      Object.assign(S.t.ops.focus, { zStep: 0.02 * 25.4, length: 1.5 * 25.4, speed: 60 * 25.4 });
-      Object.assign(S.t, { cell: 0.4 * 25.4, gap: 0.08 * 25.4, interval: 0.004 * 25.4 });
+    if (S.units === 'in') {
+      for (const k of N.TEST_OPS) if (!lastTest?.ops?.[k]) for (const f of ['sFrom', 'sTo']) S.t.ops[k][f] = Math.max(5, Math.round(S.t.ops[k][f] / 25.4 / 5) * 5) * 25.4;
+      if (!lastTest?.ops?.focus) Object.assign(S.t.ops.focus, { zStep: 0.02 * 25.4, length: 1.5 * 25.4, speed: 60 * 25.4 });
+      if (!lastTest?.ops) Object.assign(S.t, { cell: 0.4 * 25.4, gap: 0.08 * 25.4, interval: 0.004 * 25.4 });
     }
     if (lastTest?.ops) {
-      for (const k of Object.keys(S.t.ops)) Object.assign(S.t.ops[k], lastTest.ops[k] || {});
+      for (const k of Object.keys(S.t.ops)) if (lastTest.ops[k]) Object.assign(S.t.ops[k], lastTest.ops[k]);
       for (const k of ['op', 'material', 'cell', 'gap', 'interval', 'labels', 'origin']) if (lastTest[k] != null) S.t[k] = lastTest[k];
     }
     if (S.view === 'test') { buildTest(); render(); }
@@ -200,11 +200,13 @@ export function mountApp(root, host) {
   // comes first; then Laser Toolbox's, when that laser uses one
   const laserKey = () => S.laserId || 'laser';
   const ownFocus = () => { const z = S.own?.focus?.[laserKey()]; return Number.isFinite(z) ? z : null; };
-  const focusZ = () => { const o = ownFocus(); if (o != null) return o; const p = profile(); return p?.useFocus ? (mat().focusZ ?? p.focusZ) : null; };
+  // Programs go to it only while its switch is on (the laser card)
+  const focusOn = () => ownFocus() != null && S.own?.focusOff?.[laserKey()] !== true;
+  const focusZ = () => { if (focusOn()) return ownFocus(); const p = profile(); return p?.useFocus ? (mat().focusZ ?? p.focusZ) : null; };
   // The material test is focused like the laser itself, not like the Layers step's material
   const testFocusZ = () => {
     if (S.t.op === 'focus') return null; // the ladder starts at Z0 and only goes up
-    const o = ownFocus(); if (o != null) return o;
+    if (focusOn()) return ownFocus();
     const p = profile(); return p?.useFocus && Number.isFinite(p.focusZ) ? p.focusZ : null;
   };
   // Why the program must not run now (the spindle selected, no laser), or ''.
@@ -459,7 +461,7 @@ export function mountApp(root, host) {
   function laserCard() {
     const p = profile(), sp = spindle(), r = range(), lasers = S.toolbox?.lasers || [];
     const fz = focusZ();
-    const what = [sp ? `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${esc(sp.type)})` : ''}` : '', `S${r.sMin}–${r.sMax}`, fz != null ? `focus Z ${n(fz)}${ownFocus() != null ? ' (focus ladder)' : ''}` : '', p?.powerMode ? `${esc(p.powerMode)} mode` : ''].filter(Boolean).join(' · ');
+    const what = [sp ? `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${esc(sp.type)})` : ''}` : '', `S${r.sMin}–${r.sMax}`, fz != null ? `focus Z ${n(fz)}${focusOn() ? ' (focus ladder)' : ''}` : '', p?.powerMode ? `${esc(p.powerMode)} mode` : ''].filter(Boolean).join(' · ');
     const out = airOut();
     return `<div class="ncl-card">
       <div class="ncl-row"><div><div class="ncl-row-title">${esc(p?.name || 'Laser')}</div><div class="ncl-row-sub">${what}</div></div></div>
@@ -467,6 +469,8 @@ export function mountApp(root, host) {
       ${out ? `<div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${out.startsWith('aux:') ? `Aux output ${out.slice(4)}` : out} on while the job runs</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>`
         : `<div class="ncl-row-sub">No air assist output${p?.airOut && !auxOk(p.airOut) ? ` (${esc(p.airOut)} needs grblHAL or FluidNC)` : ' set for this laser in Laser Toolbox'}.</div>`}
+      ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0</div></div>
+        <button class="ncl-toggle" type="button" role="switch" aria-checked="${focusOn()}" aria-label="Go to the focus height first" data-act="focuson"></button></div>` : ''}
       ${moduleOut() ? `<div class="ncl-row-sub">Module power: ${moduleOut().out.startsWith('aux:') ? `aux output ${moduleOut().out.slice(4)}` : moduleOut().out}, on ${n(moduleOut().delay, 1)} s before burning, off at the end.</div>` : ''}
     </div>`;
   }
@@ -676,7 +680,10 @@ export function mountApp(root, host) {
     if (k === 'passFrom' || k === 'passTo') {
       o[k] = Math.max(1, Math.min(20, Math.round(v)));
       // at most 8 columns
-      if (Math.abs(o.passTo - o.passFrom) > 7) { if (k === 'passFrom') o.passTo = o.passFrom + 7 * Math.sign(o.passTo - o.passFrom || 1); else o.passFrom = o.passTo - 7 * Math.sign(o.passTo - o.passFrom || 1); }
+      if (Math.abs(o.passTo - o.passFrom) > 7) {
+        if (k === 'passFrom') o.passTo = o.passFrom + 7 * Math.sign(o.passTo - o.passFrom || 1); else o.passFrom = o.passTo - 7 * Math.sign(o.passTo - o.passFrom || 1);
+        flash(`At most 8 columns: Passes ${k === 'passFrom' ? 'to' : 'from'} set to ${k === 'passFrom' ? o.passTo : o.passFrom}.`);
+      }
       const other = root.querySelector(`input[data-t="${k === 'passFrom' ? 'passTo' : 'passFrom'}"]`);
       if (other) other.value = k === 'passFrom' ? o.passTo : o.passFrom;
     }
@@ -712,6 +719,10 @@ export function mountApp(root, host) {
     if (checks) checks.innerHTML = testChecks();
     const zs = root.querySelector('[data-zstatus]');
     if (zs) zs.textContent = zStatus();
+    const hi = root.querySelector('[data-highest]');
+    if (hi) hi.textContent = `Z ${zLabel(ladderZs().at(-1))} ${U()}`;
+    const ht = root.querySelector('[data-heights]');
+    if (ht) ht.textContent = heightsText();
     const foot = root.querySelector('.ncl-foot');
     if (foot) foot.innerHTML = testFooter();
     // The preset card only (its own steppers): the field being typed in keeps its focus
@@ -739,10 +750,11 @@ export function mountApp(root, host) {
     if (S.m.laserMode === false) parts.push(hint('bad', ICONS.warn, 'Laser mode is off ($32=0): turn it on before running.'));
     if (offBed(j.reach)) parts.push(hint('bad', ICONS.warn, `The test runs past the bed from ${S.t.origin === 'laser' ? 'the laser’s spot' : 'work zero'}: move it in, or make the cells smaller.`));
     if (S.t.origin === 'laser' && !S.m.wpos) parts.push(hint('', ICONS.info, 'Starts on the laser’s spot once ncSender is connected; until then at work zero.'));
+    if (isFocus() && !S.m.wpos) parts.push(hint('bad', ICONS.warn, 'The laser’s Z isn’t known: connect ncSender and put the laser at Z0. The ladder burns its first line where the head is.'));
     if (isFocus() && S.m.wpos && !atZ0()) parts.push(hint('bad', ICONS.warn, `Put the laser at Z0 first (it’s at Z ${n(S.m.wpos[2], S.units === 'in' ? 3 : 2)} ${U()}): the first line burns where it is, and the ladder only moves up from there.`));
     return parts.join('');
   }
-  const testBlocked = () => !!laserBlock() || offBed(S.tjob?.reach) || (isFocus() && !!S.m.wpos && !atZ0());
+  const testBlocked = () => !!laserBlock() || offBed(S.tjob?.reach) || (isFocus() && !atZ0());
   function testFooter() {
     const o = testOp();
     return `<button class="ncl-back" type="button" data-act="wizard">${S.art ? 'Back to your artwork' : 'Back'}</button>
@@ -753,7 +765,7 @@ export function mountApp(root, host) {
   function stepTest() {
     if (!S.tjob) buildTest();
     const o = testOp(), op = S.t.op, at = (k) => `data-t="${k}"`;
-    const ops = [['engrave', 'Engrave'], ['score', 'Score'], ['cut', 'Cut'], ['through', 'Passes'], ['focus', 'Focus']];
+    const ops = [['engrave', 'Engrave'], ['score', 'Score'], ['cut', 'Cut'], ['through', 'Through'], ['focus', 'Focus']];
     return `
       <div class="ncl-col ncl-side ncl-test-side">
         <div class="ncl-card">
@@ -765,7 +777,7 @@ export function mountApp(root, host) {
             <div class="ncl-seg">${[['laser', 'Laser position'], ['zero', 'Work zero']].map(([k, t]) => `<button type="button" class="${S.t.origin === k ? 'sel' : ''}" data-torigin="${k}">${t}</button>`).join('')}</div>
             <button class="ncl-btn muted" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
           </div>
-          <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? 'Put the laser at Z0 over the scrap first.' : 'Focus the laser on the scrap first.'}</div>
+          <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? 'Put the laser at Z0 over the scrap first.' : focusOn() ? `Put the laser at Z0 (as for the focus ladder): it goes to focus Z ${zLabel(ownFocus())} ${U()} before burning.` : 'Focus the laser on the scrap first.'}</div>
         </div>
         ${op === 'focus' ? ladderCards() : `<div class="ncl-card ncl-wide">
           <div class="ncl-label">Grid</div>
@@ -808,6 +820,7 @@ export function mountApp(root, host) {
     const z = S.m.wpos && S.m.wpos.length > 2 ? S.m.wpos[2] : null;
     return z == null ? 'Connect ncSender to check the laser is at Z0.' : atZ0() ? '✓ The laser is at Z0.' : `The laser is at Z ${n(z, S.units === 'in' ? 3 : 2)} ${U()}: put it at Z0 first.`;
   };
+  const heightsText = () => `The first line burns at Z0, where the laser is; each next one ${zLabel(S.t.ops.focus.zStep)} ${U()} higher (relative moves). The head only moves up, away from the material, and stays at the top line at the end.`;
   function ladderCards() {
     const f = S.t.ops.focus, at = (k) => `data-t="${k}"`, top = ladderZs().at(-1);
     return `<div class="ncl-card ncl-wide">
@@ -820,12 +833,13 @@ export function mountApp(root, host) {
           <div class="ncl-trio">
             ${numField('Z step', U(), at('zStep'), plain(f.zStep), 'length', { step: lenStep(0.25, 0.01), min: lenStep(0.05, 0.002), max: lenStep(5, 0.2) })}
             ${numField('Line length', U(), at('length'), plain(f.length), 'length', { step: lenStep(5, 0.25), min: lenStep(5, 0.2), max: lenStep(200, 7.8) })}
-            <div class="ncl-field"><label>Highest</label><div class="ncl-static">Z ${zLabel(top)} ${U()}</div></div>
+            <div class="ncl-field"><label>Highest</label><div class="ncl-static" data-highest>Z ${zLabel(top)} ${U()}</div></div>
           </div>
         </div>
         <div class="ncl-card">
           <div class="ncl-label">Heights</div>
-          <div class="ncl-row-sub">The first line burns at Z0, where the laser is now; each next one ${zLabel(f.zStep)} ${U()} higher. The head only moves up, away from the material, and stays at the top line at the end.</div>
+          <div class="ncl-row-sub" data-heights>${heightsText()}</div>
+          <div class="ncl-row-sub">Set Z0 with the laser at its lowest useful height over the scrap, and zero Z the same way for later jobs. If the lowest line is the thinnest, focus is below Z0: set Z0 lower and run it again.</div>
           <div class="ncl-row-sub" data-zstatus>${zStatus()}</div>
           <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Each line’s Z beside it, burned at that height</div></div>
             <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Labels" data-act="tlabels"></button></div>
@@ -844,7 +858,7 @@ export function mountApp(root, host) {
       for (const s of art) html += `<polyline points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
       for (const c of cells) {
         const on = pick && pick.r === c.r;
-        html += `<rect x="${c.x - sw}" y="${-(c.y + c.h)}" width="${c.w + 2 * sw}" height="${c.h}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-0" style="cursor:pointer"><title>Z ${zLabel(c.z)} ${U()}</title></rect>`;
+        html += `<rect x="${-sw}" y="${-(c.y + c.h)}" width="${c.x + c.w + 2 * sw}" height="${c.h}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-0" style="cursor:pointer"><title>Z ${zLabel(c.z)} ${U()}</title></rect>`;
       }
       el.innerHTML = html;
       return;
@@ -886,7 +900,7 @@ export function mountApp(root, host) {
     return `<div class="ncl-card" data-save-card>
       <div class="ncl-label">Focus height${profile() ? ` · ${esc(profile().name)}` : ''}</div>
       ${sv ? `<div class="ncl-row-sub">The line at Z ${zLabel(sv.z)} ${U()} is the thinnest: the laser is in focus ${zLabel(sv.z)} ${U()} above Z0.</div>
-        <button class="ncl-btn" type="button" data-act="savefocus">Use Z ${zLabel(sv.z)} ${U()} as ${esc(who)}’s focus height</button>`
+        <button class="ncl-btn" type="button" data-act="savefocus" ${cur === sv.z ? 'disabled' : ''}>${cur === sv.z ? `Saved: ${esc(who)}’s focus height` : `Use Z ${zLabel(sv.z)} ${U()} as ${esc(who)}’s focus height`}</button>`
         : '<div class="ncl-row-sub">After the burn, tap the thinnest line: its height becomes the focus, and programs go there (beam off) before burning.</div>'}
       ${cur != null ? `<div class="ncl-saved"><span class="ncl-chip">Focus Z ${zLabel(cur)} ${U()}<button type="button" class="ncl-chip-x" data-act="clearfocus" aria-label="Clear the focus height">×</button></span></div>` : ''}
     </div>`;
@@ -948,7 +962,7 @@ export function mountApp(root, host) {
       const preset = N.makePreset({ material: S.t.material, op: presetOp(), power: sv.power, speed: sv.speed, passes: sv.passes,
         interval: S.t.interval, focusZ: testFocusZ(), laser: profile(), range: range() });
       await writePresets((saved) => N.addPreset(saved, preset));
-      flash(`Saved: ${preset.material}, ${preset.op} at ${preset.power}% and ${speedLabel(preset.feed)} ${speedUnit()}.`);
+      flash(`Saved: ${preset.material}, ${preset.op} at ${preset.power}% and ${speedLabel(preset.feed)} ${speedUnit()}${preset.passes > 1 ? `, ${preset.passes} passes` : ''}.`);
       render();
     } catch (e) {
       btn.disabled = false;
@@ -1096,6 +1110,7 @@ export function mountApp(root, host) {
       case 'savepreset': return savePreset(t);
       case 'savefocus': return S.t.save && Number.isFinite(S.t.save.z) ? saveFocus(t, S.t.save.z) : undefined;
       case 'clearfocus': return saveFocus(null, null);
+      case 'focuson': return writeOwn((fresh) => ({ ...fresh, focusOff: { ...(fresh.focusOff || {}), [laserKey()]: focusOn() } })).then(() => render(), (e2) => flash(`Couldn’t save it: ${e2.message}`));
     }
   });
 
@@ -1280,7 +1295,7 @@ export function mountApp(root, host) {
       name: testing ? testTitle() : S.file?.name, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
       laser: { name: p?.name || '', spindle: spindle()?.num || 0, powerMode: p?.powerMode || '' },
       focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in', module: moduleOut(),
-      startZ: testing && isFocus() ? 0 : undefined,
+      zUp: testing && isFocus(),
     });
   }
   async function loadProgram(btn) {
@@ -1288,7 +1303,7 @@ export function mountApp(root, host) {
     try {
       await readLaser(); await readMachine();
       if (S.view === 'test') buildTest(); else refreshJob();
-      if (S.view === 'test' && isFocus() && S.m.wpos && !atZ0()) { render(); throw new Error('put the laser at Z0 first: the ladder only moves up from there'); }
+      if (S.view === 'test' && isFocus() && !atZ0()) { render(); throw new Error(S.m.wpos ? 'put the laser at Z0 first: the ladder only moves up from there' : 'the laser’s Z isn’t known: connect ncSender, put the laser at Z0, then load'); }
       const block = laserBlock();
       if (block) { render(); throw new Error(block); }
       if (offBed((S.view === 'test' ? S.tjob : S.job).reach)) { render(); throw new Error('the job runs off the bed'); }
