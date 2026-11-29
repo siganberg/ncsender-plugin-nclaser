@@ -82,7 +82,7 @@ test('the old maxS option still works', () => {
 test('comments: printable ASCII, no ! ? ~, 79 characters a line at most', () => {
   const name = 'Señal — de prueba para el taller de mi amigo, versión “final” final! ¿listo? ~ 2×3 µm 45°.svg';
   const art = [square(0, 0, 20, '#ff0000', 'Cut! outline ~ Café?'), square(30, 0, 20, '#000000', 'Ëngrave — fill')];
-  const g = N.gcode(job(art), { name, laser: { name: 'K60™', spindle: 1, powerMode: '40 W!' } });
+  const g = N.gcode(job(art), { name, laser: { name: 'K60™', spindle: 1 } });
   for (const line of g.trim().split('\n')) {
     assert.ok(line.length <= 79, `too long: ${line}`);
     assert.ok(/^[\x20-\x7e]*$/.test(line), `not printable ASCII: ${JSON.stringify(line)}`);
@@ -91,7 +91,6 @@ test('comments: printable ASCII, no ! ? ~, 79 characters a line at most', () => 
   assert.match(g, /; ncLaser - Senal - de prueba/);
   assert.match(g, /; Cut outline Cafe: cut/);
   assert.match(g, /2x3 um 45 deg/);
-  assert.match(g, /Set the K60TM to its 40 W power mode/);
   assert.match(g, /Select the K60TM \(spindle 1\)/);
 });
 
@@ -129,38 +128,6 @@ test('homing settings tell which side of zero the bed is on', () => {
   assert.deepEqual(N.laser.analyzeMachine(router({ 23: { id: 23, value: '0' } })).homing, [-1, -1]);
   assert.deepEqual(N.laser.analyzeMachine(router({ 22: { id: 22, format: HOMING, value: '1' } })).homing, [-1, -1], 'no origin at 0: Grbl negative space');
   assert.equal(N.laser.analyzeMachine({ settings: { 22: '1' } }).homing, null, 'classic Grbl: can not tell');
-});
-
-const TOOLBOX = {
-  laserId: 'r2',
-  lasers: [
-    { id: 'k60', name: 'K60', spindle: 1, sMin: 0, sMax: 1000, airOut: 'M8', focusZ: 30, useFocus: true, mode: '40 W' },
-    { id: 'r2', name: 'R2', spindle: null, sMin: 10, sMax: 900, airOut: 'aux:1', focusZ: 12, useFocus: false },
-  ],
-  presets: [
-    { material: 'Birch 3 mm', op: 'cut', power: 90, feed: 300, passes: 2, focusZ: 28, laserId: 'k60' },
-    { material: 'birch 3 mm', op: 'engrave', power: 30, feed: 6000, passes: 1, interval: 0.08, laserId: 'k60' },
-    { material: 'Slate', op: 'engrave', power: 60, feed: 3000, passes: 1, laserId: 'r2' },
-    { material: 'Card', op: 'score', power: 10, feed: 2000, passes: 1 },
-    { material: 'Broken', op: 'engrave', power: 'x', feed: 100 },
-  ],
-};
-
-test("Laser Toolbox: its lasers, and presets grouped by material for the picked laser", () => {
-  const t = N.laser.readToolbox(TOOLBOX);
-  assert.equal(t.laserId, 'r2');
-  assert.deepEqual(t.lasers.map((l) => [l.name, l.airOut, l.powerMode]), [['K60', 'M8', '40 W'], ['R2', 'aux:1', '']]);
-  assert.equal(t.presets.length, 4, 'the broken one is left out');
-  const k60 = N.laser.toolboxMaterials(t.presets, 'k60');
-  assert.deepEqual(k60.map((m) => m.name), ['Birch 3 mm', 'Card'], 'same material, any case: one entry; no laser: every laser');
-  assert.deepEqual(k60[0].cut, [300, 90, 2]);
-  assert.deepEqual(k60[0].fill, [6000, 30, 1]);
-  assert.equal(k60[0].score, undefined);
-  assert.equal(k60[0].interval, 0.08);
-  assert.equal(k60[0].focusZ, 28);
-  assert.deepEqual(N.laser.toolboxMaterials(t.presets, 'r2').map((m) => m.name), ['Slate', 'Card']);
-  assert.equal(N.laser.readToolbox({}), null);
-  assert.equal(N.laser.readToolbox({ lasers: [{ id: 'a' }], laserId: 'gone' }).laserId, 'a');
 });
 
 test('a material without a role leaves those layers alone; its interval goes to fills', () => {
@@ -206,26 +173,14 @@ test('fractions and symbols in comments stay readable', () => {
   assert.equal(N.commentText('½ in × ¾ in, 45°'), '1/2 in x 3/4 in, 45 deg');
 });
 
-test('the Tool Library decides which lasers exist; Laser Toolbox settings attach by name', () => {
-  const tb = N.laser.readToolbox({ laserId: 'r2', lasers: [{ id: 'laser0', name: 'K60', airOut: 'aux:1', mode: '40 W' }, { id: 'r2', name: 'R2', sMax: 900 }] });
-  const k60tool = { id: 7, name: 'LaserTree 60W laser module', type: 'flat', metadata: { notes: 'Laser Module\nLT-K60\nWavelength 450nm', sku: 'LaserTree' } };
-  const bit = { id: 1, name: '1/4" Compression bit', type: 'flat', metadata: { notes: '' } };
-  // one laser tool (the K60): only it, with Laser Toolbox's K60 settings, even though Laser Toolbox picked the R2
-  let r = N.laser.resolveLasers([bit, k60tool], tb);
-  assert.deepEqual(r.lasers.map((l) => [l.id, l.name, l.airOut]), [['laser0', 'K60', 'aux:1']]);
-  assert.equal(r.laserId, 'laser0');
-  // a second laser tool appears: both, and the picker would show
-  const r2tool = { id: 9, name: 'xTool R2 IR laser 2W', type: 'flat', metadata: { notes: '' } };
-  r = N.laser.resolveLasers([k60tool, bit, r2tool], tb);
-  assert.deepEqual(r.lasers.map((l) => l.id), ['laser0', 'r2']);
-  assert.equal(r.laserId, 'r2', "Laser Toolbox's pick when it is there");
-  // a laser tool Laser Toolbox doesn't know: its own plain profile (firmware spindle, M8 air)
-  r = N.laser.resolveLasers([{ id: 4, name: 'Diode laser 10W', type: 'laser' }], tb);
-  assert.deepEqual(r.lasers.map((l) => [l.id, l.name, l.airOut, l.spindle]), [['tool:4', 'Diode laser 10W', 'M8', null]]);
-  // no laser in the Tool Library: Laser Toolbox's picked one alone; unreadable: Laser Toolbox's list
-  assert.deepEqual(N.laser.resolveLasers([bit], tb).lasers.map((l) => l.id), ['r2']);
-  assert.deepEqual(N.laser.resolveLasers(null, tb).lasers.map((l) => l.id), ['laser0', 'r2']);
-  assert.deepEqual(N.laser.resolveLasers([], null), { lasers: [], laserId: null });
-  // "R2" must be a word: not matched inside "R25"
-  assert.equal(N.laser.resolveLasers([{ id: 5, name: 'Laser R25 head' }], tb).lasers[0].id, 'tool:5');
+test('the Tool Library decides which lasers exist: one there is no choice', () => {
+  const k60tool = { id: 7, name: 'LaserTree 60W laser module', type: 'flat', metadata: { notes: 'Laser Module\nLT-K60', sku: 'LaserTree' } };
+  const bit = { id: 1, name: '1/4" Compression bit', type: 'flat', metadata: { notes: 'cuts laser-cut parts too' } };
+  assert.deepEqual(N.laser.resolveLasers([bit, k60tool]), [{ id: 'tool:7', name: 'LaserTree 60W laser module', tool: 'LaserTree 60W laser module' }],
+    'a bit whose notes mention lasers is not a laser');
+  const r2tool = { id: 9, name: 'R2 IR 2W', type: 'laser', metadata: { notes: '' } };
+  const skuTool = { id: 10, name: 'Blue module', type: 'flat', sku: 'LASER-5W' };
+  assert.deepEqual(N.laser.resolveLasers([k60tool, bit, r2tool, skuTool]).map((l) => l.id), ['tool:7', 'tool:9', 'tool:10'], 'by name, type or SKU');
+  assert.deepEqual(N.laser.resolveLasers([bit]), []);
+  assert.deepEqual(N.laser.resolveLasers(null), [], 'the Tool Library unreadable: none (the firmware laser alone)');
 });

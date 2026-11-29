@@ -44,7 +44,7 @@ export function outputLine(out, on) {
 
 // opts: { name, sMin, sMax (the laser's power range; maxS is the old name
 //   for sMax), air: true (M8) or an output ('M7', 'M8', 'aux:<n>', ''),
-//   laser: { name, spindle, powerMode }, focusZ (work Z to burn at, or null),
+//   laser: { name, spindle }, focusZ (work Z to burn at, or null),
 //   module: { out, delay } (the laser module's power on an output: on, a
 //   wait of delay seconds for it to come up, and off at the end),
 //   imperial (G20 again at the end), startAt: [x, y] (move there at the end),
@@ -64,7 +64,6 @@ export function gcode(job, opts = {}) {
   note(`ncLaser - ${opts.name || 'artwork'}`);
   note(`${f3(b.w)} x ${f3(b.h)} mm at X${f3(b.x0)} Y${f3(b.y0)} (work coordinates)`);
   note(`${laser.name ? `${laser.name}${laser.spindle ? ` on spindle ${laser.spindle}` : ''}: ` : ''}power S${range.sMin}-S${range.sMax} = 0-100%. Needs laser mode ($32=1).`);
-  if (laser.powerMode) note(`Set the ${laser.name || 'laser'} to its ${laser.powerMode} power mode before running this.`);
   if (laser.spindle) note(`Select the ${laser.name || 'laser'} (spindle ${laser.spindle}) before running this.`);
   if (opts.zUp) {
     if (Number.isFinite(opts.focusZ)) throw new Error('the focus ladder starts where the head is: no focus move');

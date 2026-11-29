@@ -55,10 +55,10 @@ test('the planned test burns each cell at its power: S per column', () => {
   assert.ok(g.trim().split('\n').every((l) => l.length <= 79 && /^[\x20-\x7e]*$/.test(l)));
 });
 
-test('presets: Laser Toolbox shape; saving the same laser, material and operation replaces it', () => {
-  const laser = { id: 'k60', name: 'K60', powerMode: '40 W' };
+test('presets: saving the same laser, material and operation replaces it; grouped by material', () => {
+  const laser = { id: 'k60', name: 'K60' };
   const a = N.makePreset({ material: ' Birch 3 mm ', op: 'engrave', power: 30.04, speed: 4049.6, passes: 1, interval: 0.08, laser, range: { sMin: 0, sMax: 1000 } });
-  assert.deepEqual([a.material, a.op, a.power, a.feed, a.interval, a.laserId, a.powerMode, a.from], ['Birch 3 mm', 'engrave', 30, 4050, 0.08, 'k60', '40 W', 'ncLaser']);
+  assert.deepEqual([a.material, a.op, a.power, a.feed, a.interval, a.laserId, a.from], ['Birch 3 mm', 'engrave', 30, 4050, 0.08, 'k60', 'ncLaser']);
   const cut = N.makePreset({ material: 'Birch 3 mm', op: 'cut', power: 90, speed: 300, passes: 2, interval: 0.08, laser });
   assert.equal(cut.interval, null, 'only engraving keeps a line spacing');
   let list = N.addPreset([], a);
@@ -68,8 +68,8 @@ test('presets: Laser Toolbox shape; saving the same laser, material and operatio
   assert.equal(list.find((p) => p.op === 'engrave').power, 35);
   list = N.addPreset(list, { ...a, laserId: 'r2' });
   assert.equal(list.length, 3, 'another laser keeps its own');
-  // read back like Laser Toolbox's, as materials for the K60
-  const mats = N.laser.toolboxMaterials(N.laser.readPresets(list), 'k60', 'nl:');
+  // read back as materials for the K60 (any case: one entry; the other laser's left out)
+  const mats = N.laser.presetMaterials(N.laser.readPresets(list), 'k60');
   assert.deepEqual(mats.map((m) => [m.id, m.sub]), [['nl:birch 3 mm', 'engrave · cut']]);
   assert.deepEqual(mats[0].cut, [300, 90, 2]);
 });

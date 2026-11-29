@@ -1,9 +1,8 @@
-// What the controller, ncSender and Laser Toolbox say about the laser, read
-// from GET /api/firmware, /api/settings, /api/server-state and (when Laser
-// Toolbox is installed) its plugin settings. Nothing here talks to the
-// controller. The spindle and offset logic follows Laser Toolbox's
-// lib/laser-setup.cjs and lib/lasers.cjs (GPL-3.0), so both read a machine
-// the same way.
+// What the controller and ncSender say about the laser, read from GET
+// /api/firmware, /api/settings, /api/server-state and /api/tools (the Tool
+// Library). Nothing here talks to the controller. The spindle and offset
+// logic was first written for the user's Laser Toolbox plugin (GPL-3.0),
+// now retired in favour of ncLaser.
 
 const num = (v) => { const n = v === '' || v == null ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
 const options = (format) => String(format || '').split(',').map((t) => t.trim());
@@ -104,38 +103,14 @@ export const sFor = (pct, { sMin = 0, sMax = 1000 } = {}) => {
   return p <= 0 ? 0 : Math.round(sMin + (p / 100) * (sMax - sMin));
 };
 
-// Laser Toolbox's plugin settings: its lasers and the presets tested with
-// them. Returns { lasers: [profile], laserId, presets } or null.
-// A profile: { id, name, spindle, sMin, sMax, airOut ('M7' | 'M8' |
-// 'aux:<n>' | ''), focusZ, useFocus, powerMode, modes }.
-export function readToolbox(cfg) {
-  if (!cfg || !Array.isArray(cfg.lasers) || !cfg.lasers.length) return null;
-  const lasers = cfg.lasers.map((l, i) => ({
-    id: String(l.id || 'laser' + i),
-    name: String(l.name || 'Laser'),
-    spindle: num(l.spindle),
-    sMin: num(l.sMin),
-    sMax: num(l.sMax),
-    airOut: /^(M7|M8|aux:\d+)$/.test(String(l.airOut || '')) ? String(l.airOut) : '',
-    focusZ: num(l.focusZ),
-    useFocus: !!l.useFocus,
-    powerMode: String(l.mode || ''),
-    moduleOut: /^(M7|M8|aux:\d+)$/.test(String(l.moduleOut || '')) ? String(l.moduleOut) : '',
-    moduleDelay: num(l.moduleDelay) == null ? 2 : Math.max(0, num(l.moduleDelay)),
-    modes: String(l.modes || ''),
-  }));
-  return { lasers, laserId: lasers.some((l) => l.id === cfg.laserId) ? cfg.laserId : lasers[0].id, presets: readPresets(cfg.presets) };
-}
-
-// Saved presets (Laser Toolbox's, or ncLaser's own in the same shape),
-// the unreadable ones left out.
+// Saved presets (ncLaser's own, from Calibrate), the unreadable ones left out.
 export function readPresets(list) {
   return (Array.isArray(list) ? list : [])
     .filter((p) => p && num(p.power) != null && num(p.feed) > 0 && ['engrave', 'score', 'cut'].includes(p.op))
     .map((p) => ({
       material: String(p.material || 'Material').trim() || 'Material', op: p.op,
       power: Math.max(0, Math.min(100, num(p.power))), feed: num(p.feed), passes: Math.max(1, Math.round(num(p.passes) || 1)),
-      focusZ: num(p.focusZ), powerMode: String(p.powerMode || ''), interval: num(p.interval) > 0 ? num(p.interval) : null,
+      focusZ: num(p.focusZ), interval: num(p.interval) > 0 ? num(p.interval) : null,
       laserId: p.laserId ? String(p.laserId) : null, laser: String(p.laser || ''),
       sMin: num(p.sMin), sMax: num(p.sMax), from: String(p.from || ''),
     }));
@@ -152,7 +127,7 @@ export function spindleFor(profile, machine) {
 // Presets for one laser, as materials like MATERIALS: one per material
 // name, with what was tested for engraving (fill), scoring and cutting.
 // A preset saved without a laser counts for every laser.
-export function toolboxMaterials(presets, laserId, prefix = 'lt:') {
+export function presetMaterials(presets, laserId, prefix = 'nl:') {
   const byName = new Map();
   for (const p of presets || []) {
     if (p.laserId && laserId && p.laserId !== laserId) continue;
@@ -162,7 +137,6 @@ export function toolboxMaterials(presets, laserId, prefix = 'lt:') {
     m[role] = [p.feed, p.power, p.passes];
     if (role === 'fill' && p.interval) m.interval = p.interval;
     if (p.focusZ != null) m.focusZ = p.focusZ;
-    if (p.powerMode) m.powerMode = p.powerMode;
   }
   // The button's second line: what was tested
   for (const m of byName.values()) m.sub = [m.fill && 'engrave', m.score && 'score', m.cut && 'cut'].filter(Boolean).join(' · ');
@@ -195,24 +169,9 @@ export function laserTools(tools) {
 }
 const words = (s) => ` ${String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 
-// The lasers to offer: the Tool Library decides which exist (one there, no
-// choice to make); Laser Toolbox's settings for one attach by its name
-// appearing in the tool's name, SKU or notes ("K60" in "LT-K60"). A tool
-// Laser Toolbox doesn't know burns with the firmware's laser spindle and M8
-// air. No laser in the Tool Library: Laser Toolbox's picked laser alone.
-// The Tool Library unreadable (tools not a list): Laser Toolbox's list.
-// Returns { lasers: [profile], laserId }.
-export function resolveLasers(tools, toolbox) {
-  const tb = (toolbox && toolbox.lasers) || [], picked = toolbox && toolbox.laserId;
-  if (!Array.isArray(tools)) return { lasers: tb, laserId: tb.some((l) => l.id === picked) ? picked : tb[0]?.id ?? null };
-  const used = new Set();
-  const lasers = laserTools(tools).map((t) => {
-    const hay = words([t.name, t.sku ?? t.metadata?.sku, t.metadata?.notes].join(' '));
-    const m = tb.find((l) => !used.has(l.id) && words(l.name).trim() && hay.includes(words(l.name)));
-    if (m) { used.add(m.id); return { ...m, tool: String(t.name || '') }; }
-    return { id: `tool:${t.id ?? t.toolId ?? t.name}`, name: String(t.name || 'Laser'), tool: String(t.name || ''), spindle: null, sMin: null, sMax: null,
-      airOut: 'M8', focusZ: null, useFocus: false, powerMode: '', modes: '', moduleOut: '', moduleDelay: 0 };
-  });
-  if (!lasers.length) { const one = tb.find((l) => l.id === picked) || tb[0]; return { lasers: one ? [one] : [], laserId: one ? one.id : null }; }
-  return { lasers, laserId: lasers.some((l) => l.id === picked) ? picked : lasers[0].id };
+// The lasers to offer: the Tool Library's laser tools (one there, no
+// choice to make). Each burns with the firmware's laser spindle and its
+// range. Returns [{ id, name, tool }].
+export function resolveLasers(tools) {
+  return laserTools(tools).map((t) => ({ id: `tool:${t.id ?? t.toolId ?? t.name}`, name: String(t.name || 'Laser'), tool: String(t.name || '') }));
 }

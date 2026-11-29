@@ -86,12 +86,11 @@ export function mountApp(root, host) {
   }
 
   // The machine's spindles and laser mode, ncSender's Laser Mode switch (Pro)
-  // and Laser Toolbox's lasers and presets, when it is installed.
+  // the Tool Library's lasers, and ncLaser's saved presets and focus height.
   async function readLaser() {
-    const [settings, fw, lt, own, tools] = await Promise.all([
+    const [settings, fw, own, tools] = await Promise.all([
       api.get('/api/settings').catch(() => ({})),
       api.get('/api/firmware').catch(() => null),
-      api.get('/api/plugins/com.tmuka.laser-toolbox/settings').catch(() => null),
       api.get('/api/plugins/com.ncsender.nclaser/settings').catch(() => null),
       api.get('/api/tools').catch(() => null),
     ]);
@@ -101,12 +100,10 @@ export function mountApp(root, host) {
     S.m.laserMode = S.machine.laserMode;
     S.m.travel = S.machine.travel;
     S.m.rapid = S.machine.rapid;
-    S.toolbox = N.laser.readToolbox(lt);
     if (own && typeof own === 'object') { S.own = own; S.presets = N.laser.readPresets(own.presets); S.ownRead = true; }
-    // Which lasers there are: the Tool Library's (Laser Toolbox's settings attach by name)
-    const lz = N.laser.resolveLasers(tools, S.toolbox);
-    S.lasers = lz.lasers;
-    if (!S.lasers.some((l) => l.id === S.laserId)) S.laserId = lz.laserId;
+    // Which lasers there are: the Tool Library's
+    S.lasers = N.laser.resolveLasers(tools);
+    if (!S.lasers.some((l) => l.id === S.laserId)) S.laserId = S.lasers[0]?.id ?? null;
     S.m.maxS = range().sMax;
   }
 
@@ -186,34 +183,29 @@ export function mountApp(root, host) {
     render();
   }
   const pick = (o) => ({ mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan });
-  // Built-in materials, then what Laser Toolbox tested with the picked laser
-  const ownMaterials = () => N.laser.toolboxMaterials(S.presets, S.laserId, 'nl:');
-  const materials = () => N.MATERIALS.concat(ownMaterials(), S.toolbox ? N.laser.toolboxMaterials(S.toolbox.presets, S.laserId) : []);
+  // Built-in materials, then the presets saved from Calibrate for the picked laser
+  const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId);
+  const materials = () => N.MATERIALS.concat(ownMaterials());
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
-  // The laser burning the job: Laser Toolbox's pick, else what the firmware shows
+  // The laser burning the job (the Tool Library's), on the firmware's laser spindle
   const profile = () => S.lasers?.find((l) => l.id === S.laserId) || null;
   // The laser's name beside presets and the focus only when there is a choice
   const whichLaser = () => (S.lasers?.length > 1 && profile() ? ` · ${esc(profile().name)}` : '');
   const spindle = () => N.laser.spindleFor(profile(), S.machine);
   const range = () => N.laser.powerRange(profile(), spindle());
   const sAt = (pct) => N.laser.sFor(pct, range());
-  // A Laser Toolbox aux output (M64/M65) only where the firmware has them;
-  // classic Grbl gets M8
-  const auxOk = (o) => !(o || '').startsWith('aux:') || !S.machine || S.machine.auxOk;
-  const airOut = () => { const p = profile(); const o = p ? p.airOut : 'M8'; return auxOk(o) ? o : ''; };
-  const moduleOut = () => { const p = profile(); return p && p.moduleOut && auxOk(p.moduleOut) ? { out: p.moduleOut, delay: p.moduleDelay } : null; };
+  const airOut = () => 'M8';
   // The focus height the focus ladder found (ncLaser's settings, per laser)
-  // comes first; then Laser Toolbox's, when that laser uses one
+  // is used while its switch is on
   const laserKey = () => S.laserId || 'laser';
   const ownFocus = () => { const z = S.own?.focus?.[laserKey()]; return Number.isFinite(z) ? z : null; };
   // Programs go to it only while its switch is on (the laser card)
   const focusOn = () => ownFocus() != null && S.own?.focusOff?.[laserKey()] !== true;
-  const focusZ = () => { if (focusOn()) return ownFocus(); const p = profile(); return p?.useFocus ? (mat().focusZ ?? p.focusZ) : null; };
+  const focusZ = () => (focusOn() ? ownFocus() : null);
   // The material test is focused like the laser itself, not like the Layers step's material
   const testFocusZ = () => {
     if (S.t.op === 'focus') return null; // the ladder starts at Z0 and only goes up
-    if (focusOn()) return ownFocus();
-    const p = profile(); return p?.useFocus && Number.isFinite(p.focusZ) ? p.focusZ : null;
+    return focusOn() ? ownFocus() : null;
   };
   // Why the program must not run now (the spindle selected, no laser), or ''.
   function laserBlock() {
@@ -221,7 +213,7 @@ export function mountApp(root, host) {
     if (!m || !m.spindles.length) return '';
     const sp = spindle();
     if (!sp) return 'This controller has no spindle that can run a laser (a PWM spindle without "Disable laser mode capability").';
-    if (!sp.laserCapable) return `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${sp.type})` : ''} can’t run a laser${profile() ? `: pick the laser’s PWM spindle for the ${profile().name} in Laser Toolbox` : ''}.`;
+    if (!sp.laserCapable) return `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${sp.type})` : ''} can’t run a laser.`;
     if (m.spindles.length < 2) return '';
     const sel = N.laser.laserSelected(m, S.ncs, S.m.raw);
     if (sel === false) return `The spindle is selected, not the laser: M4 would start the spindle. Turn on Laser Mode in ncSender${spindle().num ? ` (it selects spindle ${spindle().num})` : ''}, then load the program.`;
@@ -446,7 +438,6 @@ export function mountApp(root, host) {
           <div class="ncl-row"><div class="ncl-label">Material</div><span class="ncl-row-sub">Sets speed, power and passes for every layer</span></div>
           ${materialButtons(N.MATERIALS)}
           ${ownMaterials().length ? `<div class="ncl-row"><div class="ncl-label">Your presets${whichLaser()}</div><span class="ncl-row-sub">From Calibrate</span></div>${materialButtons(ownMaterials(), 'fit')}` : ''}
-          ${S.toolbox ? (() => { const t = N.laser.toolboxMaterials(S.toolbox.presets, S.laserId); return `<div class="ncl-row"><div class="ncl-label">Tested in Laser Toolbox${whichLaser()}</div>${t.length ? '' : '<span class="ncl-row-sub">No presets saved for this laser yet</span>'}</div>${t.length ? materialButtons(t, 'fit') : ''}`; })() : ''}
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
       </div>
@@ -462,22 +453,19 @@ export function mountApp(root, host) {
   function materialButtons(list, cls = '') {
     return `<div class="ncl-presets ${cls}">${list.map((m) => `<button type="button" class="ncl-preset ${m.id === S.material ? 'sel' : ''}" data-material="${esc(m.id)}"><span class="ncl-mat" style="background:${m.swatch || 'var(--ncl-material)'}"></span><span>${esc(m.name)}<small>${esc(m.sub)}</small></span></button>`).join('')}</div>`;
   }
-  // The laser (Laser Toolbox's list when there is one), its power range and
+  // The laser (a picker when the Tool Library has more than one), its power range and
   // focus, and air assist on its output
   function laserCard() {
     const p = profile(), sp = spindle(), r = range(), lasers = S.lasers || [];
     const fz = focusZ();
-    const what = [sp ? `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${esc(sp.type)})` : ''}` : '', `S${r.sMin}–${r.sMax}`, fz != null ? `focus Z ${n(fz)}${focusOn() ? ' (focus ladder)' : ''}` : '', p?.powerMode ? `${esc(p.powerMode)} mode` : ''].filter(Boolean).join(' · ');
-    const out = airOut();
+    const what = [sp ? `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${esc(sp.type)})` : ''}` : '', `S${r.sMin}–${r.sMax}`, fz != null ? `focus Z ${n(fz)}${focusOn() ? ' (focus ladder)' : ''}` : ''].filter(Boolean).join(' · ');
     return `<div class="ncl-card">
       <div class="ncl-row"><div><div class="ncl-row-title">${esc(p?.name || 'Laser')}</div><div class="ncl-row-sub">${what}</div></div></div>
       ${lasers.length > 1 ? `<div class="ncl-seg">${lasers.map((l) => `<button type="button" class="${l.id === S.laserId ? 'sel' : ''}" data-laser="${esc(l.id)}">${esc(l.name)}</button>`).join('')}</div>` : ''}
-      ${out ? `<div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${out.startsWith('aux:') ? `Aux output ${out.slice(4)}` : out} on while the job runs</div></div>
-        <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>`
-        : `<div class="ncl-row-sub">No air assist output${p?.airOut && !auxOk(p.airOut) ? ` (${esc(p.airOut)} needs grblHAL or FluidNC)` : ' set for this laser in Laser Toolbox'}.</div>`}
+      <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">M8 on while the job runs</div></div>
+        <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
       ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${focusOn()}" aria-label="Go to the focus height first" data-act="focuson"></button></div>` : ''}
-      ${moduleOut() ? `<div class="ncl-row-sub">Module power: ${moduleOut().out.startsWith('aux:') ? `aux output ${moduleOut().out.slice(4)}` : moduleOut().out}, on ${n(moduleOut().delay, 1)} s before burning, off at the end.</div>` : ''}
     </div>`;
   }
   function layerCard(L) {
@@ -1028,10 +1016,9 @@ export function mountApp(root, host) {
         ${off ? hint('bad', ICONS.warn, 'Part of the job is outside the bed. Go back to Place and move it.') : ''}
         ${runOff ? hint('bad', ICONS.warn, `The engraving's overscan runs past the bed's edge. Move the job in a little, or lower Overscan on the Layers step.`) : ''}
         ${hint('', ICONS.info, [
-          p?.powerMode ? `Set the ${esc(p.name)} to its ${esc(p.powerMode)} power mode first.` : '',
           fz != null ? `It goes to focus height Z ${n(fz)} ${U()} (beam off) before burning.` : '',
           'Power drops by itself in slow corners (M4).',
-          S.air && airOut() ? `Air assist (${airOut().startsWith('aux:') ? `aux ${airOut().slice(4)}` : airOut()}) is on.` : '',
+          S.air ? 'Air assist (M8) is on.' : '',
           'Keep the lid closed and never leave the laser running alone.',
         ].filter(Boolean).join(' '))}
       </div>`;
@@ -1299,8 +1286,8 @@ export function mountApp(root, host) {
     const p = profile(), r = range();
     return N.gcode(testing ? S.tjob : S.job, {
       name: testing ? testTitle() : S.file?.name, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
-      laser: { name: p?.name || '', spindle: spindle()?.num || 0, powerMode: p?.powerMode || '' },
-      focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in', module: moduleOut(),
+      laser: { name: p?.name || '', spindle: spindle()?.num || 0 },
+      focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in',
       zUp: testing && isFocus(),
     });
   }

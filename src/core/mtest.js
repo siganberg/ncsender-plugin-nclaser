@@ -122,15 +122,15 @@ export function focusLadder(p) {
   return { art, layers, cells, zs, size: [b.w, b.h] };
 }
 
-// Laser Toolbox's preset shape, so either plugin's presets read the same:
+// A saved preset (Calibrate's), in ncLaser's plugin settings:
 // { material, op, power (%), feed (mm/min), passes, interval, focusZ,
-//   powerMode, laser, laserId, sMin, sMax, from }.
+//   laser, laserId, sMin, sMax, from }.
 export function makePreset({ material, op, power, speed, passes, interval, focusZ, laser, range }) {
   return {
     material: String(material || '').trim() || 'Material', op,
     power: Math.max(0, Math.min(100, Math.round(power * 10) / 10)), feed: Math.round(speed), passes: Math.max(1, Math.round(passes || 1)),
     interval: op === 'engrave' && interval > 0 ? interval : null, focusZ: Number.isFinite(focusZ) ? focusZ : null,
-    powerMode: laser?.powerMode || '', laser: laser?.name || '', laserId: laser?.id || null,
+    laser: laser?.name || '', laserId: laser?.id || null,
     sMin: range?.sMin ?? 0, sMax: range?.sMax ?? null, from: 'ncLaser',
   };
 }
