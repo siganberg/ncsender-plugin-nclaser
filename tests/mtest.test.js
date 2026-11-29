@@ -97,3 +97,40 @@ test('scored and cut cells keep a gap, so no edge is burned twice', () => {
   }
   assert.equal(N.materialTest({ op: 'engrave', powers: [10, 20], speeds: [1000, 2000], cell: 10, gap: 0, interval: 0.1, passes: 1, labelPower: 10, labelSpeed: 1000 }).gap, 0, 'engraved cells may touch');
 });
+
+// Walks a program's Z words in order: [z, ...] with the line they're on
+const zMoves = (g) => g.split('\n').map((l, i) => ({ l, i, z: /\bZ(-?[\d.]+)/.exec(l) })).filter((x) => x.z).map((x) => ({ z: +x.z[1], line: x.l, i: x.i }));
+
+test('focus ladder: every height at or above Z0, only up, the first line where the head is', () => {
+  const zs = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4];
+  const t = N.focusLadder({ zs, length: 40, spacing: 4, power: 20, speed: 1500, labels: true });
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 10, ay: 20 });
+  const g = N.gcode(job, { name: 'focus ladder', sMax: 1000, startZ: 0 });
+  const moves = zMoves(g);
+  assert.deepEqual(moves.map((m) => m.z), [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4], 'no move to Z0: the first line burns where the head is');
+  for (let k = 1; k < moves.length; k++) assert.ok(moves[k].z > moves[k - 1].z, 'only up');
+  assert.ok(moves.every((m) => m.z >= 0));
+  assert.ok(moves.every((m) => /^G0 Z[\d.]+ S0$/.test(m.line)), 'Z moves are rapids with the beam off');
+  // each rung's line and label burn at its own height: nothing burns after the next Z move that belongs lower
+  const lines = g.split('\n');
+  const firstBurn = lines.findIndex((l) => /^G1 .*S200\b/.test(l));
+  assert.ok(firstBurn > 0 && firstBurn < moves[0].i, 'the Z0 line burns before any Z move');
+  assert.equal(t.cells.length, 9);
+  assert.ok(t.layers.every((L, i) => L.z === zs[i] && L.power === 20 && L.speed === 1500));
+});
+
+test('focus ladder: heights below Z0 are left out, out of order ones sorted, labels optional', () => {
+  const t = N.focusLadder({ zs: [1, -0.5, 0, 0.5, -2], length: 20, spacing: 4, power: 10, speed: 1000, labels: false });
+  assert.deepEqual(t.zs, [0, 0.5, 1]);
+  assert.ok(t.art.every((s) => s.pts.length === 2), 'lines only');
+  const b = N.bounds(t.art);
+  assert.ok(Math.abs(b.x0) < 1e-9 && Math.abs(b.y0) < 1e-9);
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  assert.deepEqual(zMoves(N.gcode(job, { startZ: 0 })).map((m) => m.z), [0.5, 1]);
+});
+
+test('the other tests and artwork never move Z on their own', () => {
+  const t = N.materialTest({ op: 'engrave', powers: [10, 20], speeds: [1000, 2000], cell: 10, gap: 2, interval: 0.5, passes: 1, labelPower: 10, labelSpeed: 1000 });
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  assert.equal(zMoves(N.gcode(job, {})).length, 0);
+});

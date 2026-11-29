@@ -143,6 +143,7 @@
   /* Material test */
   .ncl-rail-sep { height: 1px; background: var(--color-border); margin: 8px 10px; }
   .ncl-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .ncl-static { height: 42px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--color-surface); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 15px; white-space: nowrap; }
   .ncl-start-row { display: flex; gap: 8px; align-items: stretch; }
   .ncl-start-row .ncl-seg { flex: 1; }
   .ncl-start-row .ncl-btn { flex: 0 0 auto; }
@@ -261,7 +262,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx17ro92';
+  var BUILD = '0.1.0-mx191rjf';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

@@ -15,6 +15,8 @@ export const TEST_DEFAULTS = {
   engrave: { pFrom: 10, pTo: 50, cols: 5, sFrom: 2000, sTo: 6000, rows: 4, passes: 1 },
   score: { pFrom: 5, pTo: 30, cols: 6, sFrom: 1000, sTo: 4000, rows: 4, passes: 1 },
   cut: { pFrom: 60, pTo: 100, cols: 5, sFrom: 200, sTo: 800, rows: 4, passes: 1 },
+  // the focus ladder: from Z0 up by zStep, lines of `length`
+  focus: { zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40 },
 };
 
 // n values from a to b, evenly spaced, rounded to `step`
@@ -82,6 +84,36 @@ export function materialTest(p) {
     for (const c of cells) { c.x += dx; c.y += dy; }
   }
   return { art, layers, cells, gap, size: [b.w, b.h] };
+}
+
+// Focus ladder: the same line at a row of heights, the lowest at the front,
+// each labelled with its Z, all burned at one power and speed. The thinnest
+// line is in focus. Every height is at or above Z0 (zs below 0 are left out)
+// and the rungs burn lowest first, so the head only ever moves up, away from
+// the material. Labels burn at their rung's height.
+// p: { zs: [work Z, mm], length, spacing, power, speed, textH, zText (mm ->
+//   label), labels }. Returns { art, layers, cells (rungs: { r, z, x, y, w,
+//   h }), size, zs }.
+export function focusLadder(p) {
+  const h = p.textH || 3, pad = 2, zt = p.zText || ((z) => String(Math.round(z * 100) / 100));
+  const zs = [...new Set(p.zs.filter((z) => Number.isFinite(z) && z >= 0))].sort((a, b) => a - b);
+  const left = p.labels === false ? 0 : Math.max(...zs.map((z) => textWidth(zt(z), h))) + pad;
+  const spacing = Math.max(p.spacing, p.labels === false ? 1 : h + 1);
+  const art = [], layers = [], cells = [];
+  zs.forEach((z, r) => {
+    const y = r * spacing, color = cellColor(r, 15);
+    cells.push({ r, c: 0, z, x: left, y: y - spacing / 2, w: p.length, h: spacing, color, power: p.power, speed: p.speed });
+    art.push({ pts: [[left, y], [left + p.length, y]], closed: false, color, layer: `Z ${zt(z)}` });
+    if (p.labels !== false) for (const pts of textStrokes(zt(z), 0, y - h / 2, h)) art.push({ pts, closed: false, color, layer: `Z ${zt(z)}` });
+    layers.push({
+      id: `F${r}`, color, show: color, name: `Z ${zt(z)}`, role: 'score', test: true, mode: 'Line', z,
+      shapes: 1, closed: 0, speed: p.speed, power: p.power, passes: 1, interval: 0.1, angle: 0, bidir: true, overscan: 0,
+    });
+  });
+  const b = bounds(art), dx = -b.x0, dy = -b.y0;
+  for (const s of art) s.pts = s.pts.map(([x, y]) => [x + dx, y + dy]);
+  for (const c of cells) { c.x += dx; c.y += dy; }
+  return { art, layers, cells, zs, size: [b.w, b.h] };
 }
 
 // Laser Toolbox's preset shape, so either plugin's presets read the same:

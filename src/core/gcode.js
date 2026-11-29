@@ -47,7 +47,9 @@ export function outputLine(out, on) {
 //   laser: { name, spindle, powerMode }, focusZ (work Z to burn at, or null),
 //   module: { out, delay } (the laser module's power on an output: on, a
 //   wait of delay seconds for it to come up, and off at the end),
-//   imperial (G20 again at the end), startAt: [x, y] (move there at the end) }
+//   imperial (G20 again at the end), startAt: [x, y] (move there at the end),
+//   startZ (the work Z the head is at when it starts: a layer with its own z
+//   moves there first, beam off, only when it differs) }
 export function gcode(job, opts = {}) {
   const sMax = opts.sMax > 0 ? opts.sMax : opts.maxS > 0 ? opts.maxS : 1000;
   const range = { sMin: Math.max(0, Math.min(opts.sMin || 0, sMax)), sMax };
@@ -72,10 +74,12 @@ export function gcode(job, opts = {}) {
   }
   const airOn = outputLine(air, true);
   if (airOn && airOn !== mod) out.push(airOn);
-  let lastF = null, lastS = null, beam = false;
+  let lastF = null, lastS = null, beam = false, lastZ = Number.isFinite(opts.startZ) ? opts.startZ : null;
   for (const { L, moves } of job.layers) {
     if (!moves.length) continue;
     note(`${L.name}: ${L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score'}, ${L.speed} mm/min, ${L.power}%, ${L.passes} pass${L.passes > 1 ? 'es' : ''}`);
+    // A layer at its own height (the focus ladder): Z with the beam off
+    if (Number.isFinite(L.z) && L.z !== lastZ) { out.push(`G0 Z${f3(L.z)} S0`); lastZ = L.z; lastS = 0; }
     for (const m of moves) {
       if (m.r) {
         // Travel: beam off. G0 keeps it off in laser mode; S0 makes sure.
