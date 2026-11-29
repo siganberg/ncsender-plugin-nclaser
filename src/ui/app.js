@@ -63,7 +63,7 @@ export function mountApp(root, host) {
   const speedUnit = () => (S.units === 'in' ? 'in/min' : 'mm/min');
   // A value as field text: the user's units, no thousands separator (the
   // unit-input parser refuses 1,200 as ambiguous)
-  const plain = (mm, d = S.units === 'in' ? 4 : 1) => { const x = S.units === 'in' ? mm / 25.4 : mm; return String(Math.round(x * 10 ** d) / 10 ** d); };
+  const plain = (mm, d = S.units === 'in' ? 3 : 1) => { const x = S.units === 'in' ? mm / 25.4 : mm; return String(Math.round(x * 10 ** d) / 10 ** d); };
   const imperial = () => S.units === 'in';
   // A number field with - + buttons (wireSteppers). kind: 'length' or 'feed'
   // (typed units read: 1/4", 6mm, 100ipm), or none for plain numbers.
@@ -101,8 +101,7 @@ export function mountApp(root, host) {
     S.m.travel = S.machine.travel;
     S.m.rapid = S.machine.rapid;
     S.toolbox = N.laser.readToolbox(lt);
-    S.own = own && typeof own === 'object' ? own : {};
-    S.presets = N.laser.readPresets(S.own.presets);
+    if (own && typeof own === 'object') { S.own = own; S.presets = N.laser.readPresets(own.presets); S.ownRead = true; }
     if (S.toolbox && !S.toolbox.lasers.some((l) => l.id === S.laserId)) S.laserId = S.toolbox.laserId;
     S.m.maxS = range().sMax;
   }
@@ -121,6 +120,7 @@ export function mountApp(root, host) {
       for (const k of N.TEST_OPS) Object.assign(S.t.ops[k], lastTest.ops[k] || {});
       for (const k of ['op', 'material', 'cell', 'gap', 'interval', 'labels', 'origin']) if (lastTest[k] != null) S.t[k] = lastTest[k];
     }
+    if (S.view === 'test') { buildTest(); render(); }
     const last = await store.load('last');
     if (last?.bytes && !S.art && !S.loading) openFile(null, last);
   })();
@@ -160,7 +160,11 @@ export function mountApp(root, host) {
       S.file = { name, bytes: bytes.slice(0) };
       S.layers = N.buildLayers(S.art);
       if (last?.layers) for (const L of S.layers) { const o = last.layers.find((x) => x.color === L.color); if (o) Object.assign(L, pick(o)); }
-      else N.applyMaterial(S.layers, mat());
+      else {
+        // inch users: line spacing and overscan in round inches
+        if (S.units === 'in') for (const L of S.layers) { L.interval = 0.004 * 25.4; L.overscan = 0.1 * 25.4; }
+        N.applyMaterial(S.layers, mat());
+      }
       if (last) {
         S.material = last.material || S.material; S.air = last.air ?? S.air; Object.assign(S.place, last.place || {});
         if (last.laserId && S.toolbox?.lasers.some((l) => l.id === last.laserId)) { S.laserId = last.laserId; S.m.maxS = range().sMax; }
@@ -186,13 +190,22 @@ export function mountApp(root, host) {
   const spindle = () => N.laser.spindleFor(profile(), S.machine);
   const range = () => N.laser.powerRange(profile(), spindle());
   const sAt = (pct) => N.laser.sFor(pct, range());
-  const airOut = () => profile()?.airOut || 'M8';
+  // A Laser Toolbox aux output (M64/M65) only where the firmware has them;
+  // classic Grbl gets M8
+  const auxOk = (o) => !(o || '').startsWith('aux:') || !S.machine || S.machine.auxOk;
+  const airOut = () => { const p = profile(); const o = p ? p.airOut : 'M8'; return auxOk(o) ? o : ''; };
+  const moduleOut = () => { const p = profile(); return p && p.moduleOut && auxOk(p.moduleOut) ? { out: p.moduleOut, delay: p.moduleDelay } : null; };
   const focusZ = () => { const p = profile(); return p?.useFocus ? (mat().focusZ ?? p.focusZ) : null; };
+  // The material test is focused like the laser itself, not like the Layers step's material
+  const testFocusZ = () => { const p = profile(); return p?.useFocus && Number.isFinite(p.focusZ) ? p.focusZ : null; };
   // Why the program must not run now (the spindle selected, no laser), or ''.
   function laserBlock() {
     const m = S.machine;
-    if (!m || m.spindles.length < 2) return '';
-    if (!spindle()) return 'This controller has no spindle that can run a laser (a PWM spindle without "Disable laser mode capability").';
+    if (!m || !m.spindles.length) return '';
+    const sp = spindle();
+    if (!sp) return 'This controller has no spindle that can run a laser (a PWM spindle without "Disable laser mode capability").';
+    if (!sp.laserCapable) return `Spindle ${sp.num}${sp.type && sp.type !== 'unknown' ? ` (${sp.type})` : ''} can’t run a laser${profile() ? `: pick the laser’s PWM spindle for the ${profile().name} in Laser Toolbox` : ''}.`;
+    if (m.spindles.length < 2) return '';
     const sel = N.laser.laserSelected(m, S.ncs, S.m.raw);
     if (sel === false) return `The spindle is selected, not the laser: M4 would start the spindle. Turn on Laser Mode in ncSender${spindle().num ? ` (it selects spindle ${spindle().num})` : ''}, then load the program.`;
     return '';
@@ -266,7 +279,7 @@ export function mountApp(root, host) {
     const lede = testing ? 'Burn a grid on scrap of your material, power across and speed up, then save the cell that looks best as a preset.' : ledeW;
     const lm = S.m.laserMode, r = range(), who = profile()?.name || (spindle()?.num ? `Spindle ${spindle().num}` : 'Laser');
     const pill = !S.m.connected ? '<span class="ncl-dot"></span>Not connected'
-      : laserBlock() ? `<span class="ncl-dot bad"></span>${esc(who)} not selected`
+      : laserBlock() ? `<span class="ncl-dot bad"></span>${spindle()?.laserCapable ? 'Laser off: spindle selected' : 'No laser spindle'}`
       : lm === false ? '<span class="ncl-dot bad"></span>Laser mode off ($32=0)'
       : `<span class="ncl-dot ok"></span>${esc(who)} · S${r.sMin}–${r.sMax}`;
     root.innerHTML = `
@@ -307,7 +320,8 @@ export function mountApp(root, host) {
   function footer() {
     const back = `<button class="ncl-back" type="button" data-go="${S.step - 1}" ${S.step > 1 ? '' : 'style="visibility:hidden"'}>Back</button>`;
     const notes = footNote();
-    const next = S.step < 4 ? `<button class="ncl-next" type="button" data-go="${S.step + 1}" ${S.art && !S.loading ? '' : 'disabled'}>Next: ${esc(STEPS[S.step])} ${ICONS.next}</button>` : '';
+    const next = S.step < 4 ? `<button class="ncl-next" type="button" data-go="${S.step + 1}" ${S.art && !S.loading ? '' : 'disabled'}>Next: ${esc(STEPS[S.step])} ${ICONS.next}</button>`
+      : `<button class="ncl-back" type="button" data-act="save">${ICONS.save} Save .nc</button><button class="ncl-next" type="button" data-act="load" ${loadBlocked() ? 'disabled' : ''}>${ICONS.load} Load into ncSender</button>`;
     return `${back}<span class="ncl-foot-note">${esc(notes)}</span>${next}`;
   }
   function footNote() {
@@ -439,8 +453,10 @@ export function mountApp(root, host) {
     return `<div class="ncl-card">
       <div class="ncl-row"><div><div class="ncl-row-title">${esc(p?.name || 'Laser')}</div><div class="ncl-row-sub">${what}</div></div></div>
       ${lasers.length > 1 ? `<div class="ncl-seg">${lasers.map((l) => `<button type="button" class="${l.id === S.laserId ? 'sel' : ''}" data-laser="${esc(l.id)}">${esc(l.name)}</button>`).join('')}</div>` : ''}
-      <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${out.startsWith('aux:') ? `Aux output ${out.slice(4)}` : out} on while the job runs</div></div>
-        <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
+      ${out ? `<div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${out.startsWith('aux:') ? `Aux output ${out.slice(4)}` : out} on while the job runs</div></div>
+        <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>`
+        : `<div class="ncl-row-sub">No air assist output${p?.airOut && !auxOk(p.airOut) ? ` (${esc(p.airOut)} needs grblHAL or FluidNC)` : ' set for this laser in Laser Toolbox'}.</div>`}
+      ${moduleOut() ? `<div class="ncl-row-sub">Module power: ${moduleOut().out.startsWith('aux:') ? `aux output ${moduleOut().out.slice(4)}` : moduleOut().out}, on ${n(moduleOut().delay, 1)} s before burning, off at the end.</div>` : ''}
     </div>`;
   }
   function layerCard(L) {
@@ -466,7 +482,7 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), at('speed'), speedOut(L.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: S.units === 'in' ? 1 : 10 })}
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
-          <div class="ncl-field" data-powerbar="${L.id}"><label>Power at S${sAt(L.power)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
+          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
         </div>${fill}`}
       </div>`;
   }
@@ -581,9 +597,10 @@ export function mountApp(root, host) {
     if (tag) tag.classList.toggle('bad', out);
   }
 
+  const loadBlocked = () => !!laserBlock() || !S.job || offBed(S.job.bounds) || offBed(S.job.reach);
   // Whether a box in work coordinates leaves the bed (unknown bed: no)
   function offBed(b) {
-    if (!S.m.travel || !b) return false;
+    if (!S.m.travel || !b || !S.m.mpos) return false;
     const [x0, y0] = workToBed(b.x0, b.y0), [W, H] = bedSize();
     return x0 < -1e-6 || y0 < -1e-6 || x0 + b.w > W + 1e-6 || y0 + b.h > H + 1e-6;
   }
@@ -594,8 +611,11 @@ export function mountApp(root, host) {
   const testTitle = () => { const o = testOp(); return `material test, ${S.t.op}, ${o.cols} powers x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`; };
   function testGrid() {
     const o = testOp();
-    const powers = N.spread(Math.min(o.pFrom, o.pTo), Math.max(o.pFrom, o.pTo), o.cols, 1);
-    const speeds = N.spread(Math.min(o.sFrom, o.sTo), Math.max(o.sFrom, o.sTo), o.rows, S.units === 'in' ? 25.4 : 10);
+    const powers = [...new Set(N.spread(Math.min(o.pFrom, o.pTo), Math.max(o.pFrom, o.pTo), o.cols, 1))];
+    const sStep = S.units === 'in' ? 25.4 : 10;
+    // never a speed of 0, and no column or row repeated (1-3% over 10 columns)
+    const uniq = (v) => [...new Set(v)];
+    const speeds = uniq(N.spread(Math.min(o.sFrom, o.sTo), Math.max(o.sFrom, o.sTo), o.rows, sStep).map((v) => Math.max(sStep, v)));
     const mid = (v) => v[Math.floor((v.length - 1) / 2)];
     // Labels are scored: in a cut test at the lowest power, no more than 20%, and the fastest speed
     const cut = S.t.op === 'cut';
@@ -619,12 +639,12 @@ export function mountApp(root, host) {
     if (k === 'pFrom' || k === 'pTo') o[k] = Math.max(1, Math.min(100, Math.round(v)));
     if (k === 'cols' || k === 'rows') o[k] = Math.max(2, Math.min(10, Math.round(v)));
     if (k === 'sFrom' || k === 'sTo') o[k] = Math.max(1, speedIn(v));
-    if (k === 'passes') o.passes = Math.max(1, Math.min(20, Math.round(v)));
+    if (k === 'passes') { o.passes = Math.max(1, Math.min(20, Math.round(v))); if (S.t.save) { S.t.save.passes = o.passes; rememberTest(); return redrawTest(true); } }
     if (k === 'cell') S.t.cell = Math.max(3, Math.min(50, len(v)));
-    if (k === 'gap') S.t.gap = Math.max(0, Math.min(20, len(v)));
+    if (k === 'gap') S.t.gap = Math.max(N.minGap(S.t.op), Math.min(20, len(v)));
     if (k === 'interval') S.t.interval = Math.max(0.02, len(v));
     t.value = { pFrom: () => o.pFrom, pTo: () => o.pTo, cols: () => o.cols, rows: () => o.rows, passes: () => o.passes,
-      sFrom: () => speedOut(o.sFrom), sTo: () => speedOut(o.sTo), cell: () => plain(S.t.cell), gap: () => plain(S.t.gap),
+      sFrom: () => speedOut(o.sFrom), sTo: () => speedOut(o.sTo), cell: () => plain(S.t.cell), gap: () => plain(Math.max(N.minGap(S.t.op), S.t.gap)),
       interval: () => plain(S.t.interval, S.units === 'in' ? 4 : 2) }[k]();
     const grid = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows'].includes(k);
     if (grid && S.t.pick) { S.t.pick = null; S.t.save = null; } else if (!grid || !S.t.save) { rememberTest(); return redrawTest(false); }
@@ -655,8 +675,8 @@ export function mountApp(root, host) {
     steppers?.refresh();
   }
   const testSummary = () => {
-    const j = S.tjob, b = j.bounds, o = testOp();
-    return `${o.cols} powers × ${o.rows} speeds · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
+    const j = S.tjob, b = j.bounds, g = S.tbuilt;
+    return `${g.powers.length} powers × ${g.speeds.length} speeds · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
   };
   function testChecks() {
     const j = S.tjob, block = laserBlock();
@@ -687,9 +707,11 @@ export function mountApp(root, host) {
           <div class="ncl-seg">${ops.map(([k, t]) => `<button type="button" class="${k === op ? 'sel' : ''}" data-top="${k}">${t}</button>`).join('')}</div>
           <div class="ncl-field"><label>Material</label><input class="ncl-input ncl-text" type="text" autocomplete="off" data-text="material" value="${esc(S.t.material)}" placeholder="Birch plywood 3 mm" aria-label="Material"></div>
           <div class="ncl-label">Start from</div>
-          <div class="ncl-seg">${[['laser', 'Laser position'], ['zero', 'Work zero']].map(([k, t]) => `<button type="button" class="${S.t.origin === k ? 'sel' : ''}" data-torigin="${k}">${t}</button>`).join('')}</div>
+          <div class="ncl-start-row">
+            <div class="ncl-seg">${[['laser', 'Laser position'], ['zero', 'Work zero']].map(([k, t]) => `<button type="button" class="${S.t.origin === k ? 'sel' : ''}" data-torigin="${k}">${t}</button>`).join('')}</div>
+            <button class="ncl-btn muted" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
+          </div>
           <div class="ncl-row-sub">The test’s front-left corner goes there. Focus the laser on the scrap first.</div>
-          <button class="ncl-btn muted" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame the test'}</span></button>
         </div>
         <div class="ncl-card ncl-wide">
           <div class="ncl-label">Grid</div>
@@ -707,19 +729,19 @@ export function mountApp(root, host) {
         <div class="ncl-card">
           <div class="ncl-label">Cells</div>
           <div class="ncl-duo">
-            ${numField('Cell size', U(), at('cell'), plain(S.t.cell), 'length', { step: lenStep(1, 0.05), min: lenStep(3, 0.15), max: lenStep(50, 2) })}
-            ${numField('Gap', U(), at('gap'), plain(S.t.gap), 'length', { step: lenStep(1, 0.05), min: 0, max: lenStep(20, 0.8) })}
+            ${numField('Cell size', U(), at('cell'), plain(S.t.cell), 'length', { step: lenStep(1, 0.05), min: lenStep(3, 0.15), max: lenStep(50, 1.95) })}
+            ${numField('Gap', U(), at('gap'), plain(Math.max(N.minGap(op), S.t.gap)), 'length', { step: lenStep(1, 0.05), min: N.minGap(op) && lenStep(1, 0.04), max: lenStep(20, 0.75) })}
             ${op === 'engrave' ? numField('Line spacing', U(), at('interval'), plain(S.t.interval, S.units === 'in' ? 4 : 2), 'length', { step: lenStep(0.01, 0.001), min: lenStep(0.02, 0.001) }) : ''}
             ${numField('Passes', '', at('passes'), o.passes, null, { step: 1, min: 1, max: 20, integer: true })}
           </div>
-          <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Speeds beside the rows, powers above the columns, scored</div></div>
+          <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Speeds beside the rows and powers above the columns, burned as thin lines</div></div>
             <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Labels" data-act="tlabels"></button></div>
         </div>
       </div>
       <div class="ncl-col ncl-grow">
         <div class="ncl-card ncl-viewcard"><div class="ncl-view"><svg data-test></svg>
           <div class="ncl-ov tl"><span class="ncl-tag" data-test-summary>${testSummary()}</span></div>
-          <div class="ncl-ov bl"><span class="ncl-tag">Tap a cell to save its power and speed</span></div>
+          <div class="ncl-ov bl"><span class="ncl-tag">Rows: speed in ${speedUnit()} · Columns: power · Tap a cell to save it</span></div>
         </div></div>
         <div class="ncl-pair">${saveCard()}${laserCard()}</div>
         <div data-test-checks>${testChecks()}</div>
@@ -767,7 +789,7 @@ export function mountApp(root, host) {
   }
   function saveCard() {
     const sv = S.t.save, mine = S.presets.map((p, i) => ({ p, i })).filter(({ p }) => !p.laserId || !S.laserId || p.laserId === S.laserId);
-    const list = mine.length ? `<div class="ncl-saved">${mine.map(({ p, i }) => `<span class="ncl-chip">${esc(p.material)} · ${esc(p.op)} ${p.power}% ${speedLabel(p.feed)} ${speedUnit()}${p.passes > 1 ? ` ×${p.passes}` : ''}<button type="button" class="ncl-chip-x" data-delpreset="${i}" aria-label="Remove ${esc(p.material)} ${esc(p.op)}">×</button></span>`).join('')}</div>` : '';
+    const list = mine.length ? `<div class="ncl-saved">${mine.map(({ p, i }) => `<span class="ncl-chip">${esc(p.material)} · ${esc(p.op)} ${p.power}% ${speedLabel(p.feed)} ${speedUnit()}${p.passes > 1 ? ` ×${p.passes}` : ''}<button type="button" class="ncl-chip-x" data-delpreset="${esc(presetKey(p))}" aria-label="Remove ${esc(p.material)} ${esc(p.op)}">×</button></span>`).join('')}</div>` : '';
     return `<div class="ncl-card" data-save-card>
       <div class="ncl-label">Save a preset${profile() ? ` · ${esc(profile().name)}` : ''}</div>
       ${sv ? `<div class="ncl-trio">
@@ -780,8 +802,15 @@ export function mountApp(root, host) {
       ${list}
     </div>`;
   }
-  async function writePresets(list) {
-    const body = { ...S.own, presets: list };
+  // ncSender's PUT replaces all of ncLaser's settings: read them fresh first,
+  // change only the presets (change: the saved list -> the new one), and
+  // refuse when they can't be read, so a failed read never wipes them.
+  async function writePresets(change) {
+    const r0 = await fetch(host.base + '/api/plugins/com.ncsender.nclaser/settings');
+    if (!r0.ok) throw new Error(`ncSender's saved settings couldn't be read (${r0.status})`);
+    const fresh = (await r0.json().catch(() => null)) || {};
+    const list = change(N.laser.readPresets(fresh.presets));
+    const body = { ...fresh, presets: list };
     const r = await fetch(host.base + '/api/plugins/com.ncsender.nclaser/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     if (!r.ok) throw new Error(`ncSender said ${r.status}`);
     S.own = body;
@@ -794,8 +823,8 @@ export function mountApp(root, host) {
     btn.disabled = true;
     try {
       const preset = N.makePreset({ material: S.t.material, op: S.t.op, power: sv.power, speed: sv.speed, passes: sv.passes,
-        interval: S.t.interval, focusZ: profile()?.useFocus ? profile().focusZ : null, laser: profile(), range: range() });
-      await writePresets(N.addPreset(S.presets, preset));
+        interval: S.t.interval, focusZ: testFocusZ(), laser: profile(), range: range() });
+      await writePresets((saved) => N.addPreset(saved, preset));
       flash(`Saved: ${preset.material}, ${preset.op} at ${preset.power}% and ${speedLabel(preset.feed)} ${speedUnit()}.`);
       render();
     } catch (e) {
@@ -803,11 +832,12 @@ export function mountApp(root, host) {
       flash(`Couldn’t save the preset: ${e.message}`);
     }
   }
-  async function deletePreset(i) {
-    const p = S.presets[i];
+  const presetKey = (p) => `${p.op}|${p.laserId || ''}|${p.material.toLowerCase()}`;
+  async function deletePreset(key) {
+    const p = S.presets.find((q) => presetKey(q) === key);
     if (!p) return;
     try {
-      await writePresets(S.presets.filter((_, k) => k !== i));
+      await writePresets((saved) => saved.filter((q) => presetKey(q) !== key));
       if (S.material === 'nl:' + p.material.toLowerCase() && !ownMaterials().some((m) => m.id === S.material)) S.material = N.MATERIALS[0].id;
       flash(`Removed ${p.material}, ${p.op}.`);
       render();
@@ -854,13 +884,13 @@ export function mountApp(root, host) {
         ${!block && laserUnknown() ? hint('bad', ICONS.warn, `Make sure the laser${spindle()?.num ? ` (spindle ${spindle().num})` : ''} is selected before you run this: with the spindle selected, M4 would start it.`) : ''}
         ${off ? hint('bad', ICONS.warn, 'Part of the job is outside the bed. Go back to Place and move it.') : ''}
         ${runOff ? hint('bad', ICONS.warn, `The engraving's overscan runs past the bed's edge. Move the job in a little, or lower Overscan on the Layers step.`) : ''}
-        ${p?.powerMode ? hint('', ICONS.info, `Set the ${esc(p.name)} to its ${esc(p.powerMode)} power mode before running.`) : ''}
-        ${fz != null ? hint('', ICONS.info, `Goes to focus height Z ${n(fz)} ${U()} (beam off) before burning.`) : ''}
-        ${hint('', ICONS.info, `Uses M4, so power follows speed in the corners.${S.air ? ` Air assist (${airOut().startsWith('aux:') ? `aux ${airOut().slice(4)}` : airOut()}) is on.` : ''} Keep the lid closed and never leave the laser running alone.`)}
-        <div class="ncl-load-row">
-          <button class="ncl-btn muted" type="button" data-act="save">${ICONS.save}Save .nc</button>
-          <button class="ncl-btn" type="button" data-act="load" ${off || runOff || block ? 'disabled' : ''}>${ICONS.load}Load into ncSender</button>
-        </div>
+        ${hint('', ICONS.info, [
+          p?.powerMode ? `Set the ${esc(p.name)} to its ${esc(p.powerMode)} power mode first.` : '',
+          fz != null ? `It goes to focus height Z ${n(fz)} ${U()} (beam off) before burning.` : '',
+          'Power drops by itself in slow corners (M4).',
+          S.air && airOut() ? `Air assist (${airOut().startsWith('aux:') ? `aux ${airOut().slice(4)}` : airOut()}) is on.` : '',
+          'Keep the lid closed and never leave the laser running alone.',
+        ].filter(Boolean).join(' '))}
       </div>`;
   }
   function startSim() {
@@ -917,7 +947,7 @@ export function mountApp(root, host) {
     if (d.go) return go(+d.go);
     if (d.top) { S.t.op = d.top; S.t.pick = null; S.t.save = null; return testChanged(); }
     if (d.torigin) { S.t.origin = d.torigin; return testChanged(); }
-    if (d.delpreset) return deletePreset(+d.delpreset);
+    if (d.delpreset) return deletePreset(d.delpreset);
     if (d.laser) { S.laserId = d.laser; S.m.maxS = range().sMax; if (S.view === 'test') { buildTest(); render(); return; } if (!materials().some((m) => m.id === S.material)) S.material = N.MATERIALS[0].id; return changed(); }
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
@@ -1005,7 +1035,7 @@ export function mountApp(root, host) {
       for (const L of S.layers) {
         const f = root.querySelector(`[data-powerbar="${L.id}"]`);
         if (!f) continue;
-        f.querySelector('label').textContent = `Power at S${sAt(L.power)}`;
+        f.querySelector('label').textContent = `${L.power}% = S${sAt(L.power)}`;
         f.querySelector('.ncl-power i').style.width = `${L.power}%`;
       }
       drawArt(root.querySelector('[data-art]'), { focus: S.focus, material: true });
@@ -1124,7 +1154,7 @@ export function mountApp(root, host) {
     return N.gcode(testing ? S.tjob : S.job, {
       name: testing ? testTitle() : S.file?.name, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
       laser: { name: p?.name || '', spindle: spindle()?.num || 0, powerMode: p?.powerMode || '' },
-      focusZ: focusZ(), imperial: S.units === 'in',
+      focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in', module: moduleOut(),
     });
   }
   async function loadProgram(btn) {

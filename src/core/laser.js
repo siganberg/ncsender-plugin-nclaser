@@ -59,7 +59,12 @@ export function analyzeMachine(fw) {
     if (t && t !== 'Disabled') spindles.push(spindleInfo(S, k + 1, t));
   });
   const laser = spindles.find((sp) => sp.num > 0 && sp.laserCapable) || spindles.find((sp) => sp.laserCapable) || null;
+  // Aux outputs (M64/M65) are grblHAL's and FluidNC's; classic Grbl stops
+  // at them (error 20)
+  const protocol = String((fw && (fw.protocol || fw.firmware)) || '').toLowerCase();
   return {
+    protocol,
+    auxOk: !/^grbl$/.test(protocol),
     spindles,
     laser,
     laserMode: S['32'] ? value(S, '32') >= 1 : null,
@@ -86,11 +91,13 @@ function homingSpace(S) {
 // The laser's power range in S: a profile's own, inside its spindle's
 // (grblHAL clamps S to the spindle's max anyway). 0% is S0; 1-100% runs
 // sMin to sMax. Without a laser spindle, $30 or 1000.
+// The spindle's own minimum ($31/$731) is a floor: grblHAL burns any S
+// between 0 and it at that minimum, so 1% maps there.
 export function powerRange(profile, spindle) {
   const top = spindle && spindle.sMax ? spindle.sMax : 1000;
   const max = profile && profile.sMax > 0 ? Math.min(profile.sMax, top) : top;
-  const min = profile && profile.sMin > 0 ? Math.min(profile.sMin, max) : 0;
-  return { sMin: min, sMax: max };
+  const floor = Math.max(profile && profile.sMin > 0 ? profile.sMin : 0, spindle && spindle.sMin > 0 ? spindle.sMin : 0);
+  return { sMin: Math.min(floor, max), sMax: max };
 }
 export const sFor = (pct, { sMin = 0, sMax = 1000 } = {}) => {
   const p = Math.max(0, Math.min(100, pct));
@@ -113,6 +120,8 @@ export function readToolbox(cfg) {
     focusZ: num(l.focusZ),
     useFocus: !!l.useFocus,
     powerMode: String(l.mode || ''),
+    moduleOut: /^(M7|M8|aux:\d+)$/.test(String(l.moduleOut || '')) ? String(l.moduleOut) : '',
+    moduleDelay: num(l.moduleDelay) == null ? 2 : Math.max(0, num(l.moduleDelay)),
     modes: String(l.modes || ''),
   }));
   return { lasers, laserId: lasers.some((l) => l.id === cfg.laserId) ? cfg.laserId : lasers[0].id, presets: readPresets(cfg.presets) };

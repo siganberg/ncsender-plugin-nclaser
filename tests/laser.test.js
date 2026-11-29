@@ -37,6 +37,12 @@ test('a VFD with a laser on PWM2: the laser is spindle 1, S0-1000, not $30', () 
   assert.equal(m.laserMode, false);
 });
 
+test('aux outputs only on grblHAL and FluidNC (classic Grbl stops at M64)', () => {
+  assert.equal(N.laser.analyzeMachine({ protocol: 'grblhal', settings: {} }).auxOk, true);
+  assert.equal(N.laser.analyzeMachine({ protocol: 'fluidnc', settings: {} }).auxOk, true);
+  assert.equal(N.laser.analyzeMachine({ protocol: 'grbl', settings: {} }).auxOk, false);
+});
+
 test('one PWM spindle (Grbl, or no $395): $30 is the range; no $32 (FluidNC) is unknown', () => {
   const m = N.laser.analyzeMachine({ settings: { 30: { value: '255' } } });
   assert.equal(m.laser.num, 0);
@@ -54,6 +60,8 @@ test('a laser profile narrows the range; S runs sMin..sMax for 1-100%', () => {
   assert.equal(N.laser.sFor(50, r), 450);
   assert.equal(N.laser.sFor(100, r), 800);
   assert.equal(N.laser.powerRange({ sMax: 5000 }, { sMax: 1000 }).sMax, 1000, 'never above the spindle');
+  assert.deepEqual(N.laser.powerRange(null, { sMax: 1000, sMin: 100 }), { sMin: 100, sMax: 1000 }, "the spindle's minimum ($731) is the floor: below it grblHAL burns at it anyway");
+  assert.deepEqual(N.laser.powerRange({ sMin: 50 }, { sMax: 1000, sMin: 100 }).sMin, 100);
 });
 
 test('the G-code burns at the laser range: 20% is S200 on S0-1000, not S4800 from $30', () => {
@@ -178,4 +186,22 @@ test('with two spindles the laser must be selected: Pro Laser Mode, else the G92
   assert.equal(N.laser.laserSelected(off, {}, ms('101,100,0')), null);
   const single = N.laser.analyzeMachine({ settings: { 30: '1000' } });
   assert.equal(N.laser.laserSelected(single, { laserMode: false }, null), true, 'a laser-only machine has nothing else to select');
+});
+
+test('module power on an output: on and a wait before the beam, off at the end; shared with air: once', () => {
+  const art = [{ pts: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], closed: true, color: '#ff0000', layer: 'CUT' }];
+  const layers = N.buildLayers(art);
+  const j = N.plan(art, layers, { anchor: 6, ax: 0, ay: 0 });
+  const g = N.gcode(j, { air: 'M8', module: { out: 'aux:2', delay: 1.5 } }).split('\n');
+  const at = (t) => g.indexOf(t);
+  assert.ok(at('M64 P2') > 0 && at('G4 P1.5') === at('M64 P2') + 1 && at('G4 P1.5') < at('M4 S0'));
+  assert.ok(at('M65 P2') > at('M5 S0') && at('M65 P2') < at('M30'));
+  const same = N.gcode(j, { air: 'M8', module: { out: 'M8', delay: 0 } });
+  assert.equal(same.match(/^M8$/gm).length, 1);
+  assert.equal(same.match(/^M9$/gm).length, 1);
+  assert.ok(!/G4/.test(same));
+});
+
+test('fractions and symbols in comments stay readable', () => {
+  assert.equal(N.commentText('½ in × ¾ in, 45°'), '1/2 in x 3/4 in, 45 deg');
 });

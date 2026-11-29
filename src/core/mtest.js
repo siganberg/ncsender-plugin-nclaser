@@ -7,6 +7,7 @@
 // G-code, framing and checks burn it. Local mm, X0 Y0 at the test's front
 // left corner (the speed labels' left edge, the first row's bottom).
 import { textStrokes, textWidth } from './strokefont.js';
+import { bounds } from './geom.js';
 
 export const TEST_OPS = ['engrave', 'score', 'cut'];
 // Where each test starts: power in %, speed in mm/min, and its cell look.
@@ -24,6 +25,9 @@ export function spread(a, b, n, step = 1) {
 
 const square = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]];
 const LABELS = '#010101';
+// Scored and cut cells need a gap: at 0 they share edges, burned twice at
+// two settings
+export const minGap = (op) => (op === 'engrave' ? 0 : 1);
 export const cellColor = (r, c) => '#c' + ((r * 16 + c) & 0xfffff).toString(16).padStart(5, '0');
 
 // p: { op, powers: [%], speeds: [mm/min], cell, gap, interval, passes,
@@ -31,7 +35,8 @@ export const cellColor = (r, c) => '#c' + ((r * 16 + c) & 0xfffff).toString(16).
 //   label) }. Returns { art, layers, cells: [{ r, c, power, speed, x, y, w,
 //   color }], size: [w, h] }.
 export function materialTest(p) {
-  const h = p.textH || 3, pad = 2, cell = p.cell, step = cell + p.gap;
+  const gap = Math.max(minGap(p.op), p.gap || 0);
+  const h = p.textH || 3, pad = 2, cell = p.cell, step = cell + gap;
   const st = p.speedText || ((s) => String(Math.round(s)));
   const left = Math.max(...p.speeds.map((s) => textWidth(st(s), h))) + pad;
   const art = [], layers = [], cells = [];
@@ -56,7 +61,7 @@ export function materialTest(p) {
     const t = st(s);
     labels.push(...textStrokes(t, left - pad - textWidth(t, h), r * step + cell / 2 - h / 2, h));
   });
-  const top = p.speeds.length * step - p.gap + pad;
+  const top = p.speeds.length * step - gap + pad;
   const widest = Math.max(...p.powers.map((pw) => textWidth(`${pw}%`, 1)));
   const hp = Math.min(h, (step - 1) / widest);
   p.powers.forEach((pw, c) => {
@@ -68,7 +73,15 @@ export function materialTest(p) {
     id: 'TL', color: LABELS, show: '#9b6bf2', name: 'Labels', role: 'score', test: true, mode: 'Line', shapes: labels.length, closed: 0,
     speed: p.labelSpeed, power: p.labelPower, passes: 1, interval: 0.1, angle: 0, bidir: true, overscan: 0,
   });
-  return { art, layers, cells, size: [left + p.powers.length * step - p.gap, top + h] };
+  // Labels can reach past the grid (a wide 100% over the last column, a
+  // narrow speed): X0 Y0 is the corner of everything, so the cells the
+  // preview shows are where they burn
+  const b = bounds(art), dx = -b.x0, dy = -b.y0;
+  if (dx || dy) {
+    for (const s of art) s.pts = s.pts.map(([x, y]) => [x + dx, y + dy]);
+    for (const c of cells) { c.x += dx; c.y += dy; }
+  }
+  return { art, layers, cells, gap, size: [b.w, b.h] };
 }
 
 // Laser Toolbox's preset shape, so either plugin's presets read the same:

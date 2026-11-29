@@ -73,3 +73,27 @@ test('presets: Laser Toolbox shape; saving the same laser, material and operatio
   assert.deepEqual(mats.map((m) => [m.id, m.sub]), [['nl:birch 3 mm', 'engrave · cut']]);
   assert.deepEqual(mats[0].cut, [300, 90, 2]);
 });
+
+test('X0 Y0 is the corner of everything, labels too: cells burn where the preview draws them', () => {
+  // a wide 100% label over the last column, short speed labels
+  const t = N.materialTest({ op: 'engrave', powers: [1, 100], speeds: [2000, 18000], cell: 10, gap: 2, interval: 0.1, passes: 1, labelPower: 50, labelSpeed: 2000 });
+  const b = N.bounds(t.art);
+  assert.ok(Math.abs(b.x0) < 1e-9 && Math.abs(b.y0) < 1e-9, JSON.stringify(b));
+  assert.ok(Math.abs(t.size[0] - b.w) < 1e-9 && Math.abs(t.size[1] - b.h) < 1e-9);
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  assert.deepEqual(job.matrix.slice(4).map((v) => Math.abs(v) < 1e-9 ? 0 : v), [0, 0], 'no shift on placement');
+  for (const c of t.cells) {
+    const s = t.art.find((a) => a.color === c.color);
+    assert.deepEqual(s.pts[0], [c.x, c.y]);
+  }
+});
+
+test('scored and cut cells keep a gap, so no edge is burned twice', () => {
+  for (const op of ['score', 'cut']) {
+    const t = N.materialTest({ op, powers: [60, 80, 100], speeds: [200, 500], cell: 10, gap: 0, interval: 0.1, passes: 1, labelPower: 20, labelSpeed: 500 });
+    assert.equal(t.gap, 1);
+    const at = (r, c) => t.cells.find((x) => x.r === r && x.c === c);
+    assert.ok(at(0, 1).x - (at(0, 0).x + at(0, 0).w) >= 1 - 1e-9);
+  }
+  assert.equal(N.materialTest({ op: 'engrave', powers: [10, 20], speeds: [1000, 2000], cell: 10, gap: 0, interval: 0.1, passes: 1, labelPower: 10, labelSpeed: 1000 }).gap, 0, 'engraved cells may touch');
+});

@@ -14,6 +14,7 @@ const MAX_LINE = 79;
 export function commentText(s) {
   return String(s ?? '')
     .replace(/[‐-―−]/g, '-').replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"')
+    .replace(/\u00bd/g, ' 1/2').replace(/\u00bc/g, ' 1/4').replace(/\u00be/g, ' 3/4')
     .replace(/×/g, 'x').replace(/°/g, ' deg').replace(/[µμ]/g, 'u').replace(/…/g, '...')
     .normalize('NFKD').replace(/[̀-ͯ]/g, '')
     .replace(/[!?~]/g, '').replace(/[^\x20-\x7e]/g, '').replace(/\s+/g, ' ').trim();
@@ -44,6 +45,8 @@ export function outputLine(out, on) {
 // opts: { name, sMin, sMax (the laser's power range; maxS is the old name
 //   for sMax), air: true (M8) or an output ('M7', 'M8', 'aux:<n>', ''),
 //   laser: { name, spindle, powerMode }, focusZ (work Z to burn at, or null),
+//   module: { out, delay } (the laser module's power on an output: on, a
+//   wait of delay seconds for it to come up, and off at the end),
 //   imperial (G20 again at the end), startAt: [x, y] (move there at the end) }
 export function gcode(job, opts = {}) {
   const sMax = opts.sMax > 0 ? opts.sMax : opts.maxS > 0 ? opts.maxS : 1000;
@@ -61,8 +64,14 @@ export function gcode(job, opts = {}) {
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
   if (Number.isFinite(opts.focusZ)) out.push(`G0 Z${f3(opts.focusZ)} S0`);
+  const mod = opts.module && outputLine(opts.module.out, true);
+  if (mod) {
+    note('Laser module power on');
+    out.push(mod);
+    if (opts.module.delay > 0) out.push(`G4 P${f3(opts.module.delay)}`);
+  }
   const airOn = outputLine(air, true);
-  if (airOn) out.push(airOn);
+  if (airOn && airOn !== mod) out.push(airOn);
   let lastF = null, lastS = null, beam = false;
   for (const { L, moves } of job.layers) {
     if (!moves.length) continue;
@@ -83,8 +92,9 @@ export function gcode(job, opts = {}) {
     }
   }
   out.push('M5 S0');
-  const airOff = outputLine(air, false);
+  const airOff = outputLine(air, false), modOff = opts.module && outputLine(opts.module.out, false);
   if (airOff) out.push(airOff);
+  if (modOff && modOff !== airOff) out.push(modOff);
   if (opts.startAt) out.push(`G0 X${f3(opts.startAt[0])} Y${f3(opts.startAt[1])}`);
   if (opts.imperial) out.push('G20');
   out.push('M30');
