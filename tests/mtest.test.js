@@ -1,0 +1,75 @@
+// The material test grid and saved presets.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as N from '../src/core/index.js';
+
+const grid = (op, extra = {}) => N.materialTest({ op, powers: [10, 30, 50], speeds: [1000, 3000], cell: 10, gap: 2, interval: 0.1, passes: 2, labelPower: 30, labelSpeed: 2000, ...extra });
+
+test('spread: evenly from a to b, rounded to the step', () => {
+  assert.deepEqual(N.spread(10, 50, 5), [10, 20, 30, 40, 50]);
+  assert.deepEqual(N.spread(2000, 6000, 4, 10), [2000, 3330, 4670, 6000]);
+  assert.deepEqual(N.spread(7, 7, 1), [7]);
+});
+
+test('a cell per power and speed, each its own layer at its setting; one labels layer', () => {
+  const t = grid('engrave');
+  assert.equal(t.cells.length, 6);
+  const cells = t.layers.filter((L) => L.id !== 'TL');
+  assert.equal(cells.length, 6);
+  assert.equal(new Set(t.layers.map((L) => L.color)).size, t.layers.length, 'colours unique: the plan groups shapes by colour');
+  for (const c of t.cells) {
+    const L = t.layers.find((x) => x.color === c.color);
+    assert.deepEqual([L.power, L.speed, L.passes, L.mode, L.role], [c.power, c.speed, 2, 'Fill', 'score']);
+  }
+  const lab = t.layers.find((L) => L.id === 'TL');
+  assert.deepEqual([lab.power, lab.speed, lab.mode], [30, 2000, 'Line']);
+  assert.ok(t.art.filter((s) => s.layer === 'Labels').length > 6, 'label strokes');
+  // power across, speed up: column 2 right of column 0, row 1 above row 0
+  const at = (r, c) => t.cells.find((x) => x.r === r && x.c === c);
+  assert.ok(at(0, 2).x > at(0, 0).x && at(1, 0).y > at(0, 0).y);
+  assert.equal(at(0, 1).x - at(0, 0).x, 12, 'cell + gap');
+});
+
+test('everything sits right of and above X0 Y0; the size covers it', () => {
+  const t = grid('score');
+  const b = N.bounds(t.art);
+  assert.ok(b.x0 >= -1e-9 && b.y0 >= -1e-9, JSON.stringify(b));
+  assert.ok(b.x1 <= t.size[0] + 1e-6 && b.y1 <= t.size[1] + 1e-6, JSON.stringify([b, t.size]));
+});
+
+test('scoring and cutting outline the cells; cuts burn last, after the scored labels', () => {
+  const s = grid('score');
+  assert.ok(s.layers.filter((L) => L.id !== 'TL').every((L) => L.mode === 'Line' && L.role === 'score'));
+  const c = grid('cut');
+  assert.ok(c.layers.filter((L) => L.id !== 'TL').every((L) => L.mode === 'Line' && L.role === 'cut'));
+  const order = N.burnOrder(c.layers).map((L) => L.id);
+  assert.equal(order[0], 'TL', 'labels before the cells fall out');
+});
+
+test('the planned test burns each cell at its power: S per column', () => {
+  const t = grid('engrave');
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  const g = N.gcode(job, { name: 'material test, engrave', sMax: 1000 });
+  for (const s of [100, 300, 500]) assert.ok(new RegExp(`S${s}\\b`).test(g), `S${s}`);
+  assert.ok(/F1000\b/.test(g) && /F3000\b/.test(g));
+  assert.ok(g.trim().split('\n').every((l) => l.length <= 79 && /^[\x20-\x7e]*$/.test(l)));
+});
+
+test('presets: Laser Toolbox shape; saving the same laser, material and operation replaces it', () => {
+  const laser = { id: 'k60', name: 'K60', powerMode: '40 W' };
+  const a = N.makePreset({ material: ' Birch 3 mm ', op: 'engrave', power: 30.04, speed: 4049.6, passes: 1, interval: 0.08, laser, range: { sMin: 0, sMax: 1000 } });
+  assert.deepEqual([a.material, a.op, a.power, a.feed, a.interval, a.laserId, a.powerMode, a.from], ['Birch 3 mm', 'engrave', 30, 4050, 0.08, 'k60', '40 W', 'ncLaser']);
+  const cut = N.makePreset({ material: 'Birch 3 mm', op: 'cut', power: 90, speed: 300, passes: 2, interval: 0.08, laser });
+  assert.equal(cut.interval, null, 'only engraving keeps a line spacing');
+  let list = N.addPreset([], a);
+  list = N.addPreset(list, cut);
+  list = N.addPreset(list, { ...a, material: 'birch 3 MM', power: 35 });
+  assert.equal(list.length, 2);
+  assert.equal(list.find((p) => p.op === 'engrave').power, 35);
+  list = N.addPreset(list, { ...a, laserId: 'r2' });
+  assert.equal(list.length, 3, 'another laser keeps its own');
+  // read back like Laser Toolbox's, as materials for the K60
+  const mats = N.laser.toolboxMaterials(N.laser.readPresets(list), 'k60', 'nl:');
+  assert.deepEqual(mats.map((m) => [m.id, m.sub]), [['nl:birch 3 mm', 'engrave · cut']]);
+  assert.deepEqual(mats[0].cut, [300, 90, 2]);
+});

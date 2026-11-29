@@ -115,15 +115,21 @@ export function readToolbox(cfg) {
     powerMode: String(l.mode || ''),
     modes: String(l.modes || ''),
   }));
-  const presets = (Array.isArray(cfg.presets) ? cfg.presets : [])
+  return { lasers, laserId: lasers.some((l) => l.id === cfg.laserId) ? cfg.laserId : lasers[0].id, presets: readPresets(cfg.presets) };
+}
+
+// Saved presets (Laser Toolbox's, or ncLaser's own in the same shape),
+// the unreadable ones left out.
+export function readPresets(list) {
+  return (Array.isArray(list) ? list : [])
     .filter((p) => p && num(p.power) != null && num(p.feed) > 0 && ['engrave', 'score', 'cut'].includes(p.op))
     .map((p) => ({
       material: String(p.material || 'Material').trim() || 'Material', op: p.op,
       power: Math.max(0, Math.min(100, num(p.power))), feed: num(p.feed), passes: Math.max(1, Math.round(num(p.passes) || 1)),
       focusZ: num(p.focusZ), powerMode: String(p.powerMode || ''), interval: num(p.interval) > 0 ? num(p.interval) : null,
       laserId: p.laserId ? String(p.laserId) : null, laser: String(p.laser || ''),
+      sMin: num(p.sMin), sMax: num(p.sMax), from: String(p.from || ''),
     }));
-  return { lasers, laserId: lasers.some((l) => l.id === cfg.laserId) ? cfg.laserId : lasers[0].id, presets };
 }
 
 // The spindle a profile burns on: its own choice when grblHAL has it, else
@@ -137,12 +143,12 @@ export function spindleFor(profile, machine) {
 // Presets for one laser, as materials like MATERIALS: one per material
 // name, with what was tested for engraving (fill), scoring and cutting.
 // A preset saved without a laser counts for every laser.
-export function toolboxMaterials(presets, laserId) {
+export function toolboxMaterials(presets, laserId, prefix = 'lt:') {
   const byName = new Map();
   for (const p of presets || []) {
     if (p.laserId && laserId && p.laserId !== laserId) continue;
     const key = p.material.toLowerCase();
-    if (!byName.has(key)) byName.set(key, { id: 'lt:' + key, name: p.material, sub: 'Laser Toolbox', toolbox: true });
+    if (!byName.has(key)) byName.set(key, { id: prefix + key, name: p.material, sub: '', preset: true });
     const m = byName.get(key), role = p.op === 'engrave' ? 'fill' : p.op;
     m[role] = [p.feed, p.power, p.passes];
     if (role === 'fill' && p.interval) m.interval = p.interval;
