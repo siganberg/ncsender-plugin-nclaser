@@ -254,7 +254,7 @@ export function mountApp(root, host) {
     if (p.origin === 'laser') return [0, 0];
     // the point the crosshair shows: the laser's spot less the crosshair's offset
     if (p.origin === 'cross' && S.m.wpos && crossOff()) return N.offset.pointUnderCrosshair(S.m.wpos, crossOff());
-    if (p.origin === 'cross') return [0, 0];
+    if (p.origin === 'cross') return S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : [0, 0];
     return bedToWork(p.bx, p.by);
   }
   const placement = () => { const [ax, ay] = anchorWork(); return { ...S.place, ax, ay }; };
@@ -513,6 +513,8 @@ export function mountApp(root, host) {
 
   // ---------- step 3 ----------
   function stepPlace() {
+    // a Crosshair start needs the crosshair measured for this laser
+    if (S.place.origin === 'cross' && !crossOff()) { S.place.origin = 'laser'; refreshJob(); }
     const p = S.place, [w, h] = placedSize();
     const laserOk = !!S.m.wpos;
     const b = S.job?.bounds;
@@ -528,7 +530,7 @@ export function mountApp(root, host) {
           <div class="ncl-seg">${[['laser', 'Laser position'], ...(crossOff() ? [['cross', 'Crosshair']] : []), ['zero', 'Work zero'], ['bed', 'Bed corner']].map(([k, t]) => `<button type="button" class="${p.origin === k ? 'sel' : ''}" data-origin="${k}">${t}</button>`).join('')}</div>
           <div class="ncl-place-row">
             <div class="ncl-anchor">${N.ANCHORS.map((a, i) => `<button type="button" class="${i === p.anchor ? 'sel' : ''}" data-anchor="${i}" aria-label="${a}"></button>`).join('')}</div>
-            <div class="ncl-row-sub" style="line-height:1.5">The <b>${anchorTxt}</b> of the artwork ${where}.</div>
+            <div class="ncl-row-sub" style="line-height:1.5">The <b>${anchorTxt}</b> of the artwork ${where}.${p.origin === 'cross' && selectedNow() !== true ? ' <span class="ncl-warn-text">Turn on Laser Mode first: with the spindle selected the head sits by the offset elsewhere, so the crosshair isn’t where the laser will burn.</span>' : ''}</div>
           </div>
         </div>
         <div class="ncl-card">
@@ -889,6 +891,15 @@ export function mountApp(root, host) {
     S.tjob = N.plan(m.art, m.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 4, ax: at[0], ay: at[1] }, { rapid: S.m.rapid });
     return S.tjob;
   }
+  // Why a measuring step can't run now ('' when it can): positions are raw
+  // machine X Y, so they need a homed machine reporting in mm
+  function offsetRefusal() {
+    const ms = S.m.raw || {}, out = { mark: '', measure: '' };
+    if (S.machine?.reportInches) out.measure = out.mark = 'grblHAL reports positions in inches ($13=1): set $13=0 to measure offsets.';
+    else if (ms.homed === false) out.measure = out.mark = 'Home the machine first: the offset is measured in machine positions.';
+    if (!out.mark) out.mark = laserBlock() || (selectedNow() === null && (S.machine?.spindles.length || 0) > 1 ? 'Can’t tell whether the laser is selected: turn on Laser Mode in ncSender.' : '');
+    return out;
+  }
   const stepState = (ok, text) => `<div class="ncl-step-state ${ok === true ? 'ok' : ok === false ? 'bad' : ''}">${ok === true ? '✓ ' : ''}${text}</div>`;
   function offsetPage(ops) {
     const m = S.machine, o = m?.offset, mo = S.t.ops.offset, at = (k) => `data-t="${k}"`;
@@ -896,30 +907,35 @@ export function mountApp(root, host) {
     const problem = meas ? N.offset.offsetProblem(meas) : '', held = o && (o.x || o.y) ? { x: o.x, y: o.y } : null;
     const same = meas && held && N.offset.sameOffset(meas, held) && o.updateG92;
     const noPlugin = !o || !o.available;
-    const xy = (p) => `X ${mm3(S.units === 'in' ? p[0] : p[0])} Y ${mm3(p[1])}`;
+    const xy = (p) => `X ${mm3(p[0])} Y ${mm3(p[1])} ${U()}`;
+    const sits = (off) => { const q = N.offset.sitsAt(off); return `X ${mm3(q.x)} · Y ${mm3(q.y)} ${U()}`; };
+    const here = (k) => (S.t.confirm && S.t.confirm.at === k ? confirmBox() : '');
+    const why = offsetRefusal();
     const steps = [
       `<li><b>Select the laser</b>: turn on Laser Mode in ncSender.
-        ${stepState(sel === true ? true : sel === false ? false : null, sel === true ? 'The laser is selected.' : sel === false ? 'The spindle is selected now.' : 'Can’t tell which is selected: make sure Laser Mode is on.')}</li>`,
-      `<li><b>Burn a mark</b>: over taped scrap, focus the laser, load this 6 mm cross and run it. Don’t jog before it runs: the cross is centred where the laser is now.
+        ${stepState(sel === true ? true : sel === false ? false : null, sel === true ? 'The laser is selected.' : sel === false ? 'The spindle is selected now: turn Laser Mode on for steps 2 and 3.' : 'Can’t tell which is selected: make sure Laser Mode is on.')}</li>`,
+      `<li><b>Burn a mark</b>: over taped scrap, focus the laser, then load a small cross (${n(mo.size)} ${U()}) centred where the laser is now.
         <div class="ncl-duo">${numField('Power', '%', at('mPower'), mo.power, null, { step: 5, min: 1, max: 100 })}${numField('Speed', speedUnit(), at('mSpeed'), speedOut(mo.speed), 'feed', { step: S.units === 'in' ? 10 : 250, min: 1 })}</div>
-        <button class="ncl-btn" type="button" data-act="loadmark" ${laserBlock() ? 'disabled' : ''}>${ICONS.load} Load the mark</button>
-        ${stepState(mark ? true : null, mark ? `Marked at machine ${xy(mark)} ${U()}.` : 'Not burned yet.')}</li>`,
-      `<li><b>Crosshair</b> (if your laser has one): with the module on and the beam off, jog the crosshair’s centre onto the cross.
-        <button class="ncl-btn muted" type="button" data-act="crossonmark" ${mark ? '' : 'disabled'}>The crosshair is on the mark</button>
-        ${stepState(cross ? true : null, cross ? `Crosshair ${mm3(cross.x)}, ${mm3(cross.y)} ${U()} from the beam. The Place step can start from it.` : 'Not measured.')}</li>`,
-      `<li><b>Spindle on the mark</b>: turn Laser Mode off (the spindle is selected), put in a V-bit or a pointed tool, and jog its tip onto the cross’s centre.
-        <button class="ncl-btn muted" type="button" data-act="tiponmark" ${mark ? '' : 'disabled'}>The tip is on the mark</button>
-        ${stepState(tip ? true : null, tip ? `Tip at machine ${xy(tip)} ${U()}.` : 'Not measured.')}</li>`,
-      `<li><b>Store it in grblHAL</b> ($770, $771 and $772=1, with the spindle selected).
-        ${meas ? `<div class="ncl-offset-val">X ${mm3(meas.x)} · Y ${mm3(meas.y)} ${U()}</div>` : ''}
+        <button class="ncl-btn" type="button" data-act="loadmark" ${why.mark ? 'disabled' : ''}>${ICONS.load} Load the mark</button>
+        ${why.mark ? stepState(false, esc(why.mark)) : ''}
+        ${stepState(mark ? true : null, mark ? `Marked at machine ${xy(mark)}. The cross burned there is “the mark” for the next steps.` : 'Loaded into ncSender: press Start there to burn it, don’t jog before it runs, then come back here (Calibrate › Offset).')}</li>`,
+      `<li><b>Crosshair</b> (if your laser has a red aiming cross): with the module on and the beam off, jog the crosshair’s centre onto the mark.
+        <button class="ncl-btn muted" type="button" data-act="crossonmark" ${mark && !why.measure ? '' : 'disabled'}>The crosshair is on the mark</button>
+        ${stepState(cross ? true : null, !mark ? 'Burn the mark first.' : cross ? `The crosshair points ${sits(cross)} from the beam. The Place step can start from it.` : why.measure || 'Not measured.')}</li>`,
+      `<li><b>Spindle on the mark</b>: turn Laser Mode off (that selects the spindle), put in a V-bit or a pointed tool, and jog its tip onto the mark’s centre.
+        <button class="ncl-btn muted" type="button" data-act="tiponmark" ${mark && !why.measure ? '' : 'disabled'}>The tip is on the mark</button>
+        ${stepState(tip ? true : null, !mark ? 'Burn the mark first.' : tip ? `Tip at machine ${xy(tip)}.` : why.measure || 'Not measured.')}</li>`,
+      `<li><b>Store it in grblHAL</b>, with the spindle selected (grblHAL adds the offset when it switches to the laser, so it must be on the spindle when the offset changes).
+        ${meas ? `<div class="ncl-offset-val">The laser sits ${sits(meas)} from the spindle</div>` : ''}
         ${problem ? stepState(false, esc(problem)) : ''}
         <button class="ncl-btn" type="button" data-act="storeoffset" ${meas && !noPlugin && !same ? '' : 'disabled'}>Store in grblHAL</button>
-        ${stepState(same ? true : null, noPlugin ? 'This grblHAL has no spindle offset ($770): it needs grblHAL’s spindle offset plugin.' : same ? 'grblHAL holds this offset.' : meas ? 'Not stored yet.' : 'Measure steps 2 and 4 first.')}</li>`,
+        ${stepState(same ? true : null, noPlugin ? 'This grblHAL has no spindle offset ($770): it needs grblHAL’s spindle offset plugin.' : same ? 'grblHAL holds this offset: X0 Y0 is the same spot for the laser and the spindle.' : meas ? 'Not stored yet.' : 'Measure steps 2 and 4 first.')}
+        ${here('store')}</li>`,
     ];
-    if (m && m.g92Saved === true) steps.push(`<li><b>Keep G92 from surviving a power cycle</b>: grblHAL saves G92 at a program’s end ($384=0). Turned off with the laser selected, it comes back with the spindle selected and the laser’s shift still in G92, so spindle jobs land off by the offset.
-        <button class="ncl-btn muted" type="button" data-act="set384">Set $384=1</button></li>`);
-    if (cross && held) steps.push(`<li><b>Zero on the crosshair</b>: put ${N.offset.activeWcs(S.m.raw).name}’s X0 Y0 where the crosshair points, for the spindle and the laser alike, without firing.
-        <button class="ncl-btn muted" type="button" data-act="zerocross">Set X0 Y0 at the crosshair</button></li>`);
+    if (m && m.g92Saved === true) steps.push(`<li><b>Clear the laser’s shift at power-on</b>: if the machine is switched off while the laser is selected, it comes back on the spindle with the laser’s shift still applied, so the next spindle job lands off by the offset. Set this once to prevent it ($384=1).
+        <button class="ncl-btn muted" type="button" data-act="set384">Clear the shift at power-on</button>${here('384')}</li>`);
+    if (cross && held && o.updateG92) steps.push(`<li><b>Zero on the crosshair</b>: put ${N.offset.activeWcs(S.m.raw).name}’s X0 Y0 where the crosshair points, for the spindle and the laser alike, without firing.
+        <button class="ncl-btn muted" type="button" data-act="zerocross">Set X0 Y0 at the crosshair</button>${here('zero')}</li>`);
     return `
       <div class="ncl-col ncl-side ncl-test-side">
         <div class="ncl-card ncl-wide">
@@ -927,34 +943,34 @@ export function mountApp(root, host) {
           <div class="ncl-seg ncl-ops">${ops.map(([k, t]) => `<button type="button" class="${k === 'offset' ? 'sel' : ''}" data-top="${k}">${t}</button>`).join('')}</div>
           <div class="ncl-row-sub">Once, and again if the laser’s bracket moves. Switch between the laser and the spindle with ncSender’s Laser Mode, at Safe Z.</div>
         </div>
-        ${offsetStatus(meas || held, cross)}
-        ${laserCard()}
+        <div>${offsetStatus(meas || held, cross)}</div>
+        <div>${laserCard()}</div>
       </div>
       <div class="ncl-col ncl-grow">
         <div class="ncl-card ncl-steps-card"><div class="ncl-label">Steps</div><ol class="ncl-steps-list">${steps.join('')}</ol>
-          ${S.t.confirm ? confirmBox() : ''}</div>
+</div>
       </div>`;
   }
   // The head from above: the spindle at the centre, the laser and the crosshair where they sit
   function offsetPicture(off, cross) {
-    const d = off ? Math.hypot(off.x, off.y) : 0, k = d ? 40 / Math.max(d, 1) : 0;
-    const lx = off ? off.x * k : 30, ly = off ? -off.y * k : 0;
+    const d = off ? Math.hypot(off.x, off.y) : 0, k = d ? 36 / Math.max(d, 1) : 0;
+    const lx = off ? -off.x * k : 30, ly = off ? off.y * k : 0;
     let h = `<circle cx="0" cy="0" r="9" fill="var(--color-surface)" stroke="var(--color-text-secondary)" stroke-width="1.2"/><text x="0" y="-13" text-anchor="middle" font-size="6" fill="var(--color-text-secondary)">Spindle</text>`;
     h += `<line x1="0" y1="0" x2="${lx}" y2="${ly}" stroke="var(--color-accent)" stroke-width="1" stroke-dasharray="3 2"/>`;
-    h += `<circle cx="${lx}" cy="${ly}" r="6" fill="var(--ncl-beam)" opacity=".85"/><text x="${lx}" y="${ly + 14}" text-anchor="middle" font-size="6" fill="var(--color-text-primary)">Laser</text>`;
-    if (off) h += `<text x="${lx / 2}" y="${ly / 2 + 9}" text-anchor="middle" font-size="5.5" fill="var(--color-accent)">${mm3(off.x)}, ${mm3(off.y)} ${U()}</text>`;
+    h += `<circle cx="${lx}" cy="${ly}" r="6" fill="var(--ncl-beam)" opacity=".85"/><text x="${lx}" y="${ly - 9}" text-anchor="middle" font-size="6" fill="var(--color-text-primary)">Laser</text>`;
+    if (off) { const q = N.offset.sitsAt(off); h += `<text x="0" y="22" text-anchor="middle" font-size="5.5" fill="var(--color-accent)">Laser at ${mm3(q.x)}, ${mm3(q.y)} ${U()}</text>`; }
     if (cross) {
-      const cx = lx + cross.x * k, cy = ly - cross.y * k;
-      h += `<g stroke="#ff8a00" stroke-width="1"><line x1="${cx - 4}" y1="${cy}" x2="${cx + 4}" y2="${cy}"/><line x1="${cx}" y1="${cy - 4}" x2="${cx}" y2="${cy + 4}"/></g><text x="${cx}" y="${cy - 6}" text-anchor="middle" font-size="5" fill="#ff8a00">Crosshair</text>`;
+      const cx = lx - cross.x * k, cy = ly + cross.y * k;
+      h += `<g stroke="#ff8a00" stroke-width="1"><line x1="${cx - 4}" y1="${cy}" x2="${cx + 4}" y2="${cy}"/><line x1="${cx}" y1="${cy - 4}" x2="${cx}" y2="${cy + 4}"/></g><text x="${cx}" y="${cy + (cy > ly ? 10 : -6)}" text-anchor="middle" font-size="5" fill="#ff8a00">Crosshair</text>`;
     }
     return h;
   }
   function offsetStatus(off, cross) {
     const m = S.machine, o = m?.offset, sel = selectedNow();
     const rows = [
-      ['Stored offset', !o || !o.available ? 'none ($770 missing)' : o.x || o.y ? `X ${mm3(o.x)} Y ${mm3(o.y)}` : 'not set'],
-      ['Keep X0 Y0 on a switch ($772)', !o || !o.available ? '-' : o.updateG92 ? 'on' : 'off'],
-      ['G92 after power-off ($384)', m?.g92Saved == null ? '-' : m.g92Saved ? 'kept (0)' : 'cleared (1)'],
+      ['Laser from the spindle', !o || !o.available ? 'no offset plugin' : o.x || o.y ? `${mm3(-o.x)}, ${mm3(-o.y)} ${U()}` : 'not stored'],
+      ['Same X0 Y0 for both ($772)', !o || !o.available ? '-' : o.updateG92 ? 'yes' : 'no'],
+      ['Laser shift after power-off ($384)', m?.g92Saved == null ? '-' : m.g92Saved ? 'kept: see the last step' : 'cleared'],
       ['Selected now', sel === true ? 'laser' : sel === false ? 'spindle' : 'unknown'],
     ];
     return `<div class="ncl-card"><div class="ncl-label">grblHAL now</div>
@@ -965,13 +981,13 @@ export function mountApp(root, host) {
     const c = S.t.confirm;
     let cmds = [];
     try { cmds = c.build(); } catch (e) { cmds = [`(${e.message})`]; }
-    return `<div class="ncl-confirm" role="dialog" aria-label="Confirm"><b>${esc(c.title)}</b><pre>${esc(cmds.join('\n'))}</pre>
+    return `<div class="ncl-confirm" role="dialog" aria-label="Confirm"><div>${esc(c.title)}</div><div class="ncl-row-sub">Sends:</div><pre>${esc(cmds.join('\n'))}</pre>
       <div class="ncl-start-row"><button class="ncl-btn" type="button" data-act="confirmsend">Send</button><button class="ncl-btn muted" type="button" data-act="confirmcancel">Cancel</button></div></div>`;
   }
   // Commands that change the machine are shown first and sent only on Send,
   // only while it's idle; need 'spindle': refused while the laser is selected
   // (changing the offset then leaves the wrong amount in G92).
-  function askSend(title, build, need) { S.t.confirm = { title, build, need }; render(); }
+  function askSend(at, title, build, need) { S.t.confirm = { at, title, build, need }; render(); }
   async function confirmSend(btn) {
     const c = S.t.confirm;
     if (!c) return;
@@ -980,6 +996,15 @@ export function mountApp(root, host) {
       await readLaser(); await readMachine();
       if (!/idle/i.test(S.m.status)) throw new Error(`the machine is ${S.m.status || 'not idle'}: only while it’s idle`);
       if (c.need === 'spindle' && selectedNow() === true) throw new Error('the laser is selected: turn Laser Mode off (the spindle) first');
+      const held = S.machine?.offset;
+      if (c.need === 'spindle' && selectedNow() === null && held && (held.x || held.y)) throw new Error('can’t tell which head is selected: turn Laser Mode off in ncSender first');
+      if (c.need !== 'any' && S.m.raw?.homed === false) throw new Error('home the machine first');
+      if (c.need !== 'any' && S.machine?.reportInches) throw new Error('grblHAL reports inches ($13=1): set $13=0 first');
+      if (c.need === 'zero') {
+        if (!held || !held.updateG92) throw new Error('store the offset first, with $772=1');
+        const g = N.offset.strayG92(S.m.raw, selectedNow() === true ? held : null);
+        if (g) throw new Error(`a G92 shift of X ${mm3(g.x)} Y ${mm3(g.y)} is active and would move X0 Y0: G92.1 clears it`);
+      }
       const cmds = c.build();
       for (const cmd of cmds) await send(cmd);
       if (S.units === 'in' && cmds.some((x) => /^G21\b/.test(x))) await send('G20');
@@ -1000,8 +1025,8 @@ export function mountApp(root, host) {
     try {
       await readLaser(); await readMachine();
       if (!/idle/i.test(S.m.status)) throw new Error(`the machine is ${S.m.status || 'not idle'}`);
-      const block = laserBlock();
-      if (block) throw new Error(block);
+      const why = offsetRefusal().mark;
+      if (why) throw new Error(why);
       if (!S.m.mpos || !S.m.wpos) throw new Error('ncSender didn’t say where the laser is: connect it first');
       buildMark();
       const at = S.tbuilt.markAt, p = profile(), r = range();
@@ -1025,6 +1050,8 @@ export function mountApp(root, host) {
       if (!/idle/i.test(S.m.status)) throw new Error(`the machine is ${S.m.status || 'not idle'}`);
       if (!S.m.mpos) throw new Error('ncSender didn’t say where the head is');
       if (which === 'tip' && selectedNow() === true) throw new Error('Laser Mode is still on: turn it off (the spindle) before jogging the tip onto the mark');
+      const why = offsetRefusal().measure;
+      if (why) throw new Error(why);
       if (which === 'tip') await saveOwnPoint('offsetTip', [S.m.mpos[0], S.m.mpos[1]]);
       else await saveOwnPoint('crossOff', N.offset.crosshairOffset(S.m.mpos, offsetMark()));
       render();
@@ -1297,10 +1324,14 @@ export function mountApp(root, host) {
       case 'loadmark': return loadMark(t);
       case 'crossonmark': return onMark('cross');
       case 'tiponmark': return onMark('tip');
-      case 'storeoffset': return askSend('Store the offset in grblHAL ($770, $771, $772=1):', () => N.offset.offsetCommands(measuredOffset()), 'spindle');
-      case 'set384': return askSend('Keep G92 from surviving a power cycle ($384=1):', () => ['$384=1'], 'any');
-      case 'zerocross': return askSend(`Put ${N.offset.activeWcs(S.m.raw).name}’s X0 Y0 where the crosshair points (read again at Send):`,
-        () => [N.offset.zeroAtCrosshairCommand(S.m.mpos, crossOff(), S.machine.offset, N.offset.activeWcs(S.m.raw).index)], 'any');
+      case 'storeoffset': {
+        const q = N.offset.sitsAt(measuredOffset());
+        return askSend('store', `grblHAL will remember that the laser sits X ${mm3(q.x)}, Y ${mm3(q.y)} ${U()} from the spindle: switching to the laser moves the head so the laser is over the spot the spindle was on, and X0 Y0 stays the same spot ($772=1). It stays in grblHAL until changed ($770=0 and $771=0 undo it).`,
+          () => N.offset.offsetCommands(measuredOffset()), 'spindle');
+      }
+      case 'set384': return askSend('384', 'grblHAL will clear G92 at power-on, so a laser shift left over when the machine is switched off can’t follow into spindle jobs.', () => ['$384=1'], 'any');
+      case 'zerocross': return askSend('zero', `${N.offset.activeWcs(S.m.raw).name}’s X0 Y0 moves to the point under the crosshair now (read again at Send), for the spindle and the laser alike.`,
+        () => [N.offset.zeroAtCrosshairCommand(S.m.mpos, crossOff(), S.machine.offset, N.offset.activeWcs(S.m.raw).index)], 'zero');
       case 'confirmsend': return confirmSend(t);
       case 'reread': return readLaser().then(readMachine).then(() => render());
       case 'confirmcancel': S.t.confirm = null; return render();
@@ -1453,7 +1484,7 @@ export function mountApp(root, host) {
     if (block) { render(); return flash(block); }
     const sure = S.machine && (S.machine.spindles.length < 2 || N.laser.laserSelected(S.machine, S.ncs, S.m.raw) === true);
     const beam = S.m.laserMode && sure ? Math.max(1, sAt(1)) : 0;
-    const back = (S.view === 'test' ? S.t.origin : S.place.origin) === 'laser' && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : null;
+    const back = ['laser', 'cross'].includes(S.view === 'test' ? S.t.origin : S.place.origin) && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : null;
     S.framing = true; render(); watchMachine(true);
     try {
       await send('G90 G21');

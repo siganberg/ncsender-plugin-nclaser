@@ -72,3 +72,25 @@ export function zeroAtCrosshairCommand(mpos, crossOff, laserOff, wcsIndex = 1) {
   const x = mpos[0] - crossOff.x - laserOff.x, y = mpos[1] - crossOff.y - laserOff.y;
   return `G21 G10 L2 P${wcsIndex} X${f3(x)} Y${f3(y)}`;
 }
+
+// The G92 shift now: WCO less the active work offset's origin (X Y), or
+// null when ncSender didn't say. ms: /api/server-state's machineState.
+export function g92Now(ms) {
+  const v = (s) => String(s || '').split(',').map(Number);
+  const wco = v(ms && ms.WCO), org = v(ms && ms[activeWcs(ms).name.toLowerCase()]);
+  if (wco.length < 2 || org.length < 2 || ![wco[0], wco[1], org[0], org[1]].every(Number.isFinite)) return null;
+  return { x: r3(wco[0] - org[0]), y: r3(wco[1] - org[1]) };
+}
+// A G92 shift that isn't the laser's own (with $772=1 and the laser
+// selected, G92 holds the stored offset): it moves X0 Y0 for both heads,
+// so zeroing on the crosshair would land wrong. null when there is none.
+export function strayG92(ms, held) {
+  const g = g92Now(ms);
+  if (!g || (Math.abs(g.x) < 0.01 && Math.abs(g.y) < 0.01)) return null;
+  if (held && held.updateG92 && Math.abs(g.x - held.x) < 0.01 && Math.abs(g.y - held.y) < 0.01) return null;
+  return g;
+}
+// Where the laser sits from the spindle (and the crosshair from the beam),
+// for people: grblHAL's offset is how far the head moves to bring the laser
+// over the spot the spindle was on, the other way round.
+export const sitsAt = (off) => ({ x: r3(-off.x), y: r3(-off.y) });

@@ -48,3 +48,16 @@ test('$384 read: G92 saved at program end unless $384=1', () => {
   assert.equal(N.laser.analyzeMachine({ settings: { 384: { value: '1' } } }).g92Saved, false);
   assert.equal(N.laser.analyzeMachine({ settings: {} }).g92Saved, null);
 });
+
+test('G92 now and a stray G92 shift; where things sit for people', () => {
+  const ms = (wco, g54) => ({ workspace: 'G54', WCO: wco, g54 });
+  assert.deepEqual(O.g92Now(ms('198.25,355.447,-101.1', '198.25,355.447,-27.3')), { x: 0, y: 0 });
+  assert.equal(O.strayG92(ms('198.25,355.447,0', '198.25,355.447,0'), null), null, 'none');
+  const held = { x: 50, y: -12.5, updateG92: true };
+  assert.equal(O.strayG92(ms('248.25,342.947,0', '198.25,355.447,0'), held), null, "the laser's own shift ($772=1, laser selected)");
+  assert.deepEqual(O.strayG92(ms('208.25,355.447,0', '198.25,355.447,0'), held), { x: 10, y: 0 }, 'another G92');
+  assert.deepEqual(O.strayG92(ms('248.25,342.947,0', '198.25,355.447,0'), { ...held, updateG92: false }), { x: 50, y: -12.5 }, 'with $772=0 nothing should be in G92');
+  assert.equal(O.g92Now({ workspace: 'G55', WCO: '1,2,3' }), null, 'no origin for G55: unknown');
+  assert.deepEqual(O.sitsAt({ x: 50, y: -12.5 }), { x: -50, y: 12.5 });
+  assert.equal(N.laser.analyzeMachine({ settings: { 13: { value: '1' } } }).reportInches, true);
+});

@@ -94,7 +94,7 @@
   .ncl-btn.muted { background: var(--color-surface-muted) !important; color: var(--color-text-primary) !important; font-weight: 600 !important; }
   .ncl-card .ncl-btn.muted { background: var(--color-surface) !important; }
   .ncl-btn.run { background: var(--ncl-beam) !important; }
-  .ncl-toast { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); background: var(--color-text-primary); color: var(--color-surface); padding: 10px 16px; border-radius: 12px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.25); animation: ncl-enter .25s ease both; max-width: 80%; }
+  .ncl-toast { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); background: var(--color-text-primary); color: var(--color-surface); padding: 10px 16px; border-radius: 12px; font-size: 13px; box-shadow: 0 8px 24px rgba(0,0,0,.25); animation: ncl-enter .25s ease both; max-width: 80%; }
   .ncl-spin { width: 26px; height: 26px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--color-accent) 25%, transparent); border-top-color: var(--color-accent); animation: ncl-spin .8s linear infinite; }
   @keyframes ncl-spin { to { transform: rotate(360deg); } }
 
@@ -154,12 +154,13 @@
   .ncl-steps-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
   .ncl-steps-list li { line-height: 1.45; }
   .ncl-steps-list li > .ncl-btn, .ncl-steps-list li > .ncl-duo { margin-top: 8px; }
-  .ncl-steps-list li > .ncl-btn { display: flex; width: fit-content; }
+  .ncl-steps-list li > .ncl-btn { display: flex; width: fit-content; min-height: 44px; }
+  .ncl-warn-text { color: var(--color-danger, #e74c3c); }
   .ncl-step-state { margin-top: 6px; font-size: 12px; color: var(--color-text-secondary); }
   .ncl-step-state.ok { color: var(--color-success, #2ecc71); }
   .ncl-step-state.bad { color: var(--color-danger, #e74c3c); }
   .ncl-offset-val { margin-top: 6px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 16px; }
-  .ncl-offset-pic { width: 100%; height: 150px; display: block; border-radius: 10px; background: var(--ncl-bed); }
+  .ncl-offset-pic { width: 100%; height: 190px; display: block; border-radius: 10px; background: var(--ncl-bed); }
   .ncl-steps-card { flex: 1 1 auto; }
   .ncl-kv { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--color-border); }
   .ncl-kv span { color: var(--color-text-secondary); }
@@ -284,7 +285,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx2dqx63';
+  var BUILD = '0.1.0-mx2e8hzr';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');
