@@ -46,7 +46,7 @@ export function mountApp(root, host) {
   const S = {
     step: 1, maxStep: 1,
     file: null, loading: '', error: '',
-    art: null, info: null, layers: [], material: 'ply3', air: true, focus: null,
+    art: null, info: null, layers: [], material: 'ply3', air: false, focus: null,
     place: { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, origin: 'laser', bx: 20, by: 20, lock: true },
     m: { connected: false, status: '', mpos: null, wpos: null, wco: [0, 0], laserMode: null, maxS: 1000, travel: null, rapid: 5000 },
     units: 'mm', job: null, gcode: '', toast: '', framing: false,
@@ -184,7 +184,8 @@ export function mountApp(root, host) {
   }
   const pick = (o) => ({ mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan });
   // Built-in materials, then the presets saved from Calibrate for the picked laser
-  const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId);
+  const laserIds = () => (S.lasers || []).map((l) => l.id);
+  const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
   const materials = () => N.MATERIALS.concat(ownMaterials());
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
   // The laser burning the job (the Tool Library's), on the firmware's laser spindle
@@ -198,7 +199,12 @@ export function mountApp(root, host) {
   // The focus height the focus ladder found (ncLaser's settings, per laser)
   // is used while its switch is on
   const laserKey = () => S.laserId || 'laser';
-  const ownFocus = () => { const z = S.own?.focus?.[laserKey()]; return Number.isFinite(z) ? z : null; };
+  const ownFocus = () => {
+    const f = S.own?.focus || {}, z = f[laserKey()];
+    if (Number.isFinite(z)) return z;
+    const stray = Object.keys(f).filter((k) => !laserIds().includes(k) && Number.isFinite(f[k]));
+    return stray.length === 1 ? f[stray[0]] : null;
+  };
   // Programs go to it only while its switch is on (the laser card)
   const focusOn = () => ownFocus() != null && S.own?.focusOff?.[laserKey()] !== true;
   const focusZ = () => (focusOn() ? ownFocus() : null);
@@ -902,7 +908,7 @@ export function mountApp(root, host) {
   const presetOp = () => (S.t.op === 'through' ? 'cut' : S.t.op);
   function saveCard() {
     if (isFocus()) return focusCard();
-    const sv = S.t.save, mine = S.presets.map((p, i) => ({ p, i })).filter(({ p }) => !p.laserId || !S.laserId || p.laserId === S.laserId);
+    const sv = S.t.save, mine = S.presets.map((p, i) => ({ p, i })).filter(({ p }) => N.laser.presetFor(p, S.laserId, laserIds()));
     const list = mine.length ? `<div class="ncl-saved">${mine.map(({ p, i }) => `<span class="ncl-chip">${esc(p.material)} · ${esc(p.op)} ${p.power}% ${speedLabel(p.feed)} ${speedUnit()}${p.passes > 1 ? ` ×${p.passes}` : ''}<button type="button" class="ncl-chip-x" data-delpreset="${esc(presetKey(p))}" aria-label="Remove ${esc(p.material)} ${esc(p.op)}">×</button></span>`).join('')}</div>` : '';
     return `<div class="ncl-card" data-save-card>
       <div class="ncl-label">Save a preset${whichLaser()}</div>
@@ -937,6 +943,7 @@ export function mountApp(root, host) {
     try {
       await writeOwn((fresh) => {
         const focus = { ...(fresh.focus || {}) };
+        for (const k of Object.keys(focus)) if (!laserIds().includes(k)) delete focus[k]; // older ids
         if (z == null) delete focus[laserKey()]; else focus[laserKey()] = z;
         return { ...fresh, focus };
       });

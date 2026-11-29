@@ -58,12 +58,9 @@ export function analyzeMachine(fw) {
     if (t && t !== 'Disabled') spindles.push(spindleInfo(S, k + 1, t));
   });
   const laser = spindles.find((sp) => sp.num > 0 && sp.laserCapable) || spindles.find((sp) => sp.laserCapable) || null;
-  // Aux outputs (M64/M65) are grblHAL's and FluidNC's; classic Grbl stops
-  // at them (error 20)
   const protocol = String((fw && (fw.protocol || fw.firmware)) || '').toLowerCase();
   return {
     protocol,
-    auxOk: !/^grbl$/.test(protocol),
     spindles,
     laser,
     laserMode: S['32'] ? value(S, '32') >= 1 : null,
@@ -127,10 +124,14 @@ export function spindleFor(profile, machine) {
 // Presets for one laser, as materials like MATERIALS: one per material
 // name, with what was tested for engraving (fill), scoring and cutting.
 // A preset saved without a laser counts for every laser.
-export function presetMaterials(presets, laserId, prefix = 'nl:') {
+// A preset saved for a laser that is no longer in the Tool Library (an
+// older id, a re-imported library) counts for the picked one; one saved for
+// another laser that is there now does not. known: the lasers' ids now.
+export const presetFor = (p, laserId, known) => !p.laserId || !laserId || p.laserId === laserId || !(known || []).includes(p.laserId);
+export function presetMaterials(presets, laserId, prefix = 'nl:', known = null) {
   const byName = new Map();
   for (const p of presets || []) {
-    if (p.laserId && laserId && p.laserId !== laserId) continue;
+    if (!presetFor(p, laserId, known || [p.laserId])) continue;
     const key = p.material.toLowerCase();
     if (!byName.has(key)) byName.set(key, { id: prefix + key, name: p.material, sub: '', preset: true });
     const m = byName.get(key), role = p.op === 'engrave' ? 'fill' : p.op;
@@ -162,16 +163,32 @@ export function laserSelected(machine, ncs, ms) {
 }
 
 // The lasers in ncSender's Tool Library (GET /api/tools): a tool typed
-// 'laser', or with "laser" in its name or SKU.
+// 'laser', or one of no cutting type (flat, or none: ncSender has no laser
+// type yet) with the word "laser" in its name or SKU, not "laser-cut" or
+// "laser engraved" (a bit for laser-cut templates is no laser).
+const NOT_LASER_TYPES = ['ball', 'v-bit', 'drill', 'surfacing', 'thread-mill', 'drag-knife', 'pen', 'chamfer', 'probe'];
+const laserWord = (s) => /\blaser\b(?![\s-]*(cut|engrav|etch|mark))/i.test(String(s || ''));
 export function laserTools(tools) {
-  return (Array.isArray(tools) ? tools : []).filter((t) => t && (String(t.type || '').toLowerCase() === 'laser'
-    || /laser/i.test(String(t.name || '')) || /laser/i.test(String(t.sku ?? t.metadata?.sku ?? ''))));
+  return (Array.isArray(tools) ? tools : []).filter((t) => {
+    if (!t) return false;
+    const type = String(t.type || '').toLowerCase();
+    if (type === 'laser') return true;
+    if (NOT_LASER_TYPES.includes(type)) return false;
+    return laserWord(t.name) || laserWord(t.sku ?? t.metadata?.sku);
+  });
 }
-const words = (s) => ` ${String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()} `;
 
 // The lasers to offer: the Tool Library's laser tools (one there, no
 // choice to make). Each burns with the firmware's laser spindle and its
 // range. Returns [{ id, name, tool }].
+// Ids are kept apart even when tools share a name and have no id.
 export function resolveLasers(tools) {
-  return laserTools(tools).map((t) => ({ id: `tool:${t.id ?? t.toolId ?? t.name}`, name: String(t.name || 'Laser'), tool: String(t.name || '') }));
+  const seen = new Map();
+  return laserTools(tools).map((t) => {
+    let id = `tool:${t.id ?? t.toolId ?? t.name}`;
+    const k = (seen.get(id) || 0) + 1;
+    seen.set(id, k);
+    if (k > 1) id += `#${k}`;
+    return { id, name: String(t.name || 'Laser'), tool: String(t.name || '') };
+  });
 }

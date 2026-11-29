@@ -37,12 +37,6 @@ test('a VFD with a laser on PWM2: the laser is spindle 1, S0-1000, not $30', () 
   assert.equal(m.laserMode, false);
 });
 
-test('aux outputs only on grblHAL and FluidNC (classic Grbl stops at M64)', () => {
-  assert.equal(N.laser.analyzeMachine({ protocol: 'grblhal', settings: {} }).auxOk, true);
-  assert.equal(N.laser.analyzeMachine({ protocol: 'fluidnc', settings: {} }).auxOk, true);
-  assert.equal(N.laser.analyzeMachine({ protocol: 'grbl', settings: {} }).auxOk, false);
-});
-
 test('one PWM spindle (Grbl, or no $395): $30 is the range; no $32 (FluidNC) is unknown', () => {
   const m = N.laser.analyzeMachine({ settings: { 30: { value: '255' } } });
   assert.equal(m.laser.num, 0);
@@ -155,20 +149,6 @@ test('with two spindles the laser must be selected: Pro Laser Mode, else the G92
   assert.equal(N.laser.laserSelected(single, { laserMode: false }, null), true, 'a laser-only machine has nothing else to select');
 });
 
-test('module power on an output: on and a wait before the beam, off at the end; shared with air: once', () => {
-  const art = [{ pts: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], closed: true, color: '#ff0000', layer: 'CUT' }];
-  const layers = N.buildLayers(art);
-  const j = N.plan(art, layers, { anchor: 6, ax: 0, ay: 0 });
-  const g = N.gcode(j, { air: 'M8', module: { out: 'aux:2', delay: 1.5 } }).split('\n');
-  const at = (t) => g.indexOf(t);
-  assert.ok(at('M64 P2') > 0 && at('G4 P1.5') === at('M64 P2') + 1 && at('G4 P1.5') < at('M4 S0'));
-  assert.ok(at('M65 P2') > at('M5 S0') && at('M65 P2') < at('M30'));
-  const same = N.gcode(j, { air: 'M8', module: { out: 'M8', delay: 0 } });
-  assert.equal(same.match(/^M8$/gm).length, 1);
-  assert.equal(same.match(/^M9$/gm).length, 1);
-  assert.ok(!/G4/.test(same));
-});
-
 test('fractions and symbols in comments stay readable', () => {
   assert.equal(N.commentText('½ in × ¾ in, 45°'), '1/2 in x 3/4 in, 45 deg');
 });
@@ -183,4 +163,30 @@ test('the Tool Library decides which lasers exist: one there is no choice', () =
   assert.deepEqual(N.laser.resolveLasers([k60tool, bit, r2tool, skuTool]).map((l) => l.id), ['tool:7', 'tool:9', 'tool:10'], 'by name, type or SKU');
   assert.deepEqual(N.laser.resolveLasers([bit]), []);
   assert.deepEqual(N.laser.resolveLasers(null), [], 'the Tool Library unreadable: none (the firmware laser alone)');
+});
+
+test('laser tools: the word laser, not laser-cut or laser engraved, not a bit type; ids kept apart', () => {
+  const tools = [
+    { id: 1, name: 'Laser-cut template router', type: 'flat' },
+    { id: 2, name: '1/4 Downcut', type: 'flat', metadata: { sku: 'LASERGRAVED-123' } },
+    { id: 3, name: 'Laser engraved V-bit set', type: 'flat' },
+    { id: 4, name: '60 deg laser V-bit', type: 'v-bit' },
+    { id: 5, name: 'LaserTree 60W laser module', type: 'flat' },
+    { id: 6, name: 'Blue diode', type: 'laser' },
+    { name: 'Laser A' }, { name: 'Laser A' },
+  ];
+  assert.deepEqual(N.laser.resolveLasers(tools).map((l) => l.id), ['tool:5', 'tool:6', 'tool:Laser A', 'tool:Laser A#2']);
+});
+
+test('presets saved for a laser no longer in the Tool Library count for the picked one', () => {
+  const pres = N.laser.readPresets([
+    { material: 'Oak', op: 'cut', power: 90, feed: 300, passes: 2, laserId: 'tool:42' },
+    { material: 'Ply', op: 'cut', power: 80, feed: 400, passes: 1, laserId: 'laser0' },
+    { material: 'Card', op: 'score', power: 10, feed: 2000, passes: 1 },
+    { material: 'Slate', op: 'engrave', power: 60, feed: 3000, passes: 1, laserId: 'tool:9' },
+  ]);
+  const one = N.laser.presetMaterials(pres, 'tool:42', 'nl:', ['tool:42']).map((m) => m.name);
+  assert.deepEqual(one, ['Oak', 'Ply', 'Card', 'Slate'], 'one laser: everything saved before counts for it');
+  const two = N.laser.presetMaterials(pres, 'tool:42', 'nl:', ['tool:42', 'tool:9']).map((m) => m.name);
+  assert.deepEqual(two, ['Oak', 'Ply', 'Card'], "the other laser's own preset stays with it");
 });

@@ -45,8 +45,6 @@ export function outputLine(out, on) {
 // opts: { name, sMin, sMax (the laser's power range; maxS is the old name
 //   for sMax), air: true (M8) or an output ('M7', 'M8', 'aux:<n>', ''),
 //   laser: { name, spindle }, focusZ (work Z to burn at, or null),
-//   module: { out, delay } (the laser module's power on an output: on, a
-//   wait of delay seconds for it to come up, and off at the end),
 //   imperial (G20 again at the end), startAt: [x, y] (move there at the end),
 //   startZ (the work Z the head is at when it starts: a layer with its own z
 //   moves there first, beam off, only when it differs),
@@ -72,14 +70,8 @@ export function gcode(job, opts = {}) {
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
   if (Number.isFinite(opts.focusZ)) out.push(`G0 Z${f3(opts.focusZ)} S0`);
-  const mod = opts.module && outputLine(opts.module.out, true);
-  if (mod) {
-    note('Laser module power on');
-    out.push(mod);
-    if (opts.module.delay > 0) out.push(`G4 P${f3(opts.module.delay)}`);
-  }
   const airOn = outputLine(air, true);
-  if (airOn && airOn !== mod) out.push(airOn);
+  if (airOn) out.push(airOn);
   let lastF = null, lastS = null, beam = false;
   let lastZ = Number.isFinite(opts.focusZ) ? opts.focusZ : Number.isFinite(opts.startZ) ? opts.startZ : opts.zUp ? 0 : null;
   for (const { L, moves } of job.layers) {
@@ -110,9 +102,8 @@ export function gcode(job, opts = {}) {
     }
   }
   out.push('M5 S0');
-  const airOff = outputLine(air, false), modOff = opts.module && outputLine(opts.module.out, false);
+  const airOff = outputLine(air, false);
   if (airOff) out.push(airOff);
-  if (modOff && modOff !== airOff) out.push(modOff);
   if (opts.startAt) out.push(`G0 X${f3(opts.startAt[0])} Y${f3(opts.startAt[1])}`);
   if (opts.imperial) out.push('G20');
   out.push('M30');
