@@ -64,6 +64,10 @@ export function analyzeMachine(fw) {
     spindles,
     laser,
     laserMode: S['32'] ? value(S, '32') >= 1 : null,
+    // grblHAL saves G92 at a program's end unless $384=1: turned off with the
+    // laser selected, it comes back with the spindle selected and the laser's
+    // shift still in G92 (null: no $384 in this firmware)
+    g92Saved: S['384'] ? value(S, '384') !== 1 : null,
     offset: { available: !!S['770'], x: value(S, '770') || 0, y: value(S, '771') || 0, updateG92: value(S, '772') === 1 },
     travel: value(S, '130') > 0 && value(S, '131') > 0 ? [value(S, '130'), value(S, '131')] : null,
     rapid: Math.min(value(S, '110') || 5000, value(S, '111') || 5000),

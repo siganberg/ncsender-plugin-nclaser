@@ -6,6 +6,7 @@ export { readDxf } from './dxf.js';
 export { gcode, comments, commentText, outputLine } from './gcode.js';
 export * as laser from './laser.js';
 export * from './mtest.js';
+export * as offset from './offset.js';
 export { textStrokes, textWidth } from './strokefont.js';
 export * as units from './units.js';
 export { readPdf } from './pdf.js';

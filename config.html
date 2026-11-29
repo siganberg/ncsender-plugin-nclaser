@@ -150,6 +150,21 @@
   .ncl-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .ncl-static { height: 42px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--color-surface); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 15px; white-space: nowrap; }
   .ncl-seg.ncl-ops button { padding: 8px 4px !important; }
+  /* Calibrate > Offset: numbered steps, readouts, the confirm-before-send box */
+  .ncl-steps-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
+  .ncl-steps-list li { line-height: 1.45; }
+  .ncl-steps-list li > .ncl-btn, .ncl-steps-list li > .ncl-duo { margin-top: 8px; }
+  .ncl-steps-list li > .ncl-btn { display: flex; width: fit-content; }
+  .ncl-step-state { margin-top: 6px; font-size: 12px; color: var(--color-text-secondary); }
+  .ncl-step-state.ok { color: var(--color-success, #2ecc71); }
+  .ncl-step-state.bad { color: var(--color-danger, #e74c3c); }
+  .ncl-offset-val { margin-top: 6px; font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 16px; }
+  .ncl-offset-pic { width: 100%; height: 150px; display: block; border-radius: 10px; background: var(--ncl-bed); }
+  .ncl-steps-card { flex: 1 1 auto; }
+  .ncl-kv { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 4px 0; border-bottom: 1px solid var(--color-border); }
+  .ncl-kv span { color: var(--color-text-secondary); }
+  .ncl-confirm { margin-top: 14px; padding: 12px; border-radius: 12px; border: 1px solid var(--color-accent); background: color-mix(in srgb, var(--color-accent) 8%, transparent); display: flex; flex-direction: column; gap: 8px; }
+  .ncl-confirm pre { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--color-surface); font-size: 13px; white-space: pre-wrap; }
   .ncl-start-row { display: flex; gap: 8px; align-items: stretch; }
   .ncl-start-row .ncl-seg { flex: 1; }
   .ncl-start-row .ncl-btn { flex: 0 0 auto; }
@@ -269,7 +284,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx2cx98u';
+  var BUILD = '0.1.0-mx2dqx63';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');
