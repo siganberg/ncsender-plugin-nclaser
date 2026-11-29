@@ -261,13 +261,15 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx1751wr';
+  var BUILD = '0.1.0-mx17ro92';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');
   var start = function () { window.NcLaser.mount(root, { base: base, file: file }); };
   if (window.NcLaser && window.NcLaser.build === BUILD) return start();
-  fetch(file('lib/nclaser.js'))
+  // The build in the URL: ncSender serves lib/ with no Cache-Control, so the
+  // same URL could come from the browser's cache, an older version's code
+  fetch(file('lib/nclaser.js') + '&v=' + encodeURIComponent(BUILD))
     .then(function (r) { if (!r.ok) throw new Error('lib/nclaser.js: ' + r.status); return r.text(); })
     .then(function (code) {
       var s = document.createElement('script');

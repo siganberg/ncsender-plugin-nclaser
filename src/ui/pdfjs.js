@@ -5,7 +5,8 @@ let loading = null;
 export function loadPdfjs(host) {
   return (loading ||= (async () => {
     const text = async (name) => {
-      const r = await fetch(host.file(`lib/${name}`));
+      // revalidated: an update may bring a new pdf.js under the same URL
+      const r = await fetch(host.file(`lib/${name}`), { cache: 'no-cache' });
       if (!r.ok) throw new Error(`lib/${name}: ${r.status}`);
       return URL.createObjectURL(new Blob([await r.text()], { type: 'text/javascript' }));
     };
