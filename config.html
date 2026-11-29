@@ -140,8 +140,13 @@
   .ncl-presets { display: flex; flex-wrap: wrap; gap: 8px; }
   .ncl-presets .ncl-preset { flex: 1 1 auto; }
   .ncl-presets.fit .ncl-preset { flex: 0 1 auto; }
-  /* Material test */
-  .ncl-rail-sep { height: 1px; background: var(--color-border); margin: 8px 10px; }
+  /* Calibrate: a tool at the foot of the rail, apart from the numbered steps */
+  .ncl-tool { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding: 10px 12px !important; border-radius: 10px !important; width: 100% !important; text-align: left !important;
+    border: 1px solid var(--color-border) !important; background: color-mix(in srgb, var(--color-surface) 70%, transparent) !important; color: var(--color-text-primary) !important; font-size: .9rem !important; font-weight: 500 !important; }
+  .ncl-tool svg { flex-shrink: 0; color: var(--color-accent); }
+  .ncl-tool .ncl-lbl { display: flex; flex-direction: column; line-height: 1.25; }
+  .ncl-tool small { font-size: 11px; color: var(--color-text-secondary); font-weight: 400; }
+  .ncl-tool.on { border-color: var(--color-accent) !important; background: color-mix(in srgb, var(--color-accent) 14%, transparent) !important; }
   .ncl-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .ncl-static { height: 42px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--color-surface); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 15px; white-space: nowrap; }
   .ncl-seg.ncl-ops button { padding: 8px 4px !important; }
@@ -234,7 +239,7 @@
     .ncl-body:has(.ncl-picture) > .ncl-grow { flex: none; }
     /* Artwork: the drop area fills the File card beside "What we found" */
     .ncl-side .ncl-drop-strip { flex: 1; justify-content: center; }
-    /* Material test: What to test beside Cells, the Grid full width */
+    /* Calibrate: What to test beside Cells, the Grid full width */
     .ncl-side.ncl-test-side { width: auto; grid-auto-flow: row dense; }
     /* the preset card and the laser card one above the other: three fields a row need the width */
     .ncl-pair { grid-template-columns: 1fr; }
@@ -250,6 +255,7 @@
     .ncl-step { width: auto !important; padding: 8px !important; gap: 8px; white-space: nowrap; }
     .ncl-step .ncl-lbl { display: none; } .ncl-step.on .ncl-lbl { display: inline; }
     .ncl-close { width: auto !important; padding: 10px 14px !important; } .ncl-close .ncl-lbl { display: none; }
+    .ncl-tool { width: auto !important; margin: 0; padding: 8px 10px !important; } .ncl-tool small { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     .ncl-body, .ncl-draw, .ncl-fillin, .ncl-anchor button.sel::after, .ncl-toast { animation: none !important; stroke-dashoffset: 0; opacity: 1; }
@@ -263,7 +269,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx1be7mu';
+  var BUILD = '0.1.0-mx1uqn0t';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

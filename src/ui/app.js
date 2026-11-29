@@ -280,16 +280,17 @@ export function mountApp(root, host) {
       ? ['data-layer', 'data-k', 'data-size', 'data-pos', 'data-t', 'data-save'].filter((a) => act.hasAttribute(a)).map((a) => `[${a}="${act.getAttribute(a)}"]`).join('') : '';
     steppers?.unwire(); steppers = null; saveSteppers?.unwire(); saveSteppers = null;
     const step = S.step, testing = S.view === 'test';
-    const title = testing ? 'Material test' : [S.art ? 'Your artwork' : 'Open your artwork', 'Choose what each colour does', 'Place it on the material', 'Watch it burn, then load it'][step - 1];
+    const title = testing ? 'Calibrate the laser' : [S.art ? 'Your artwork' : 'Open your artwork', 'Choose what each colour does', 'Place it on the material', 'Watch it burn, then load it'][step - 1];
     const ledeW = [
       'A DXF, SVG, PDF or AI file drawn to size. Each colour becomes a layer you can cut, score or engrave.',
       'Pick the material, then fine-tune speed, power and passes per layer.',
       'Size it, move it and frame it so you know it fits before the beam fires.',
       'A run of the job in the order the laser will do it, with the time it will take.',
     ][step - 1];
+    // Calibrate: one line on what the page is for, then what this test does
     const lede = !testing ? ledeW : S.t.op === 'through' ? 'Cut at one power, speed up the side and passes across, then save the first cell that cut through as a cut preset.'
       : S.t.op === 'focus' ? 'Burn the same line at a row of heights above Z0, then tap the thinnest: that height is the laser’s focus.'
-      : 'Burn a grid on scrap of your material, power across and speed up, then save the cell that looks best as a preset.';
+      : 'Burn a test on scrap, then keep what works: power and speed as material presets, and the focus height. This grid runs power across and speed up.';
     const lm = S.m.laserMode, r = range(), who = profile()?.name || (spindle()?.num ? `Spindle ${spindle().num}` : 'Laser');
     const pill = !S.m.connected ? '<span class="ncl-dot"></span>Not connected'
       : laserBlock() ? `<span class="ncl-dot bad"></span>${spindle()?.laserCapable ? 'Laser off: spindle selected' : 'No laser spindle'}`
@@ -302,9 +303,8 @@ export function mountApp(root, host) {
           const k = i + 1, cls = testing ? (k < S.maxStep || (k === 1 && S.art) ? 'done' : '') : k === step ? 'on' : k < step ? 'done' : '';
           return `<button class="ncl-step ${cls}" type="button" data-go="${k}" ${k <= S.maxStep ? '' : 'disabled'}><span class="ncl-num">${cls === 'done' ? ICONS.check : k}</span><span class="ncl-lbl">${esc(name)}</span></button>`;
         }).join('')}
-          <div class="ncl-rail-sep"></div>
-          <button class="ncl-step ${testing ? 'on' : ''}" type="button" data-act="test"><span class="ncl-num">${ICONS.grid}</span><span class="ncl-lbl">Material test</span></button>
         </div>
+        <button class="ncl-tool ${testing ? 'on' : ''}" type="button" data-act="test" aria-label="Calibrate: power, speed and focus">${ICONS.grid}<span class="ncl-lbl"><b>Calibrate</b><small>Power, speed, focus</small></span></button>
         <button class="ncl-close" type="button" data-act="close">${ICONS.close}<span class="ncl-lbl">Close</span></button>
       </nav>
       <section class="ncl-main">
@@ -439,7 +439,7 @@ export function mountApp(root, host) {
         <div class="ncl-card">
           <div class="ncl-row"><div class="ncl-label">Material</div><span class="ncl-row-sub">Sets speed, power and passes for every layer</span></div>
           ${materialButtons(N.MATERIALS)}
-          ${ownMaterials().length ? `<div class="ncl-row"><div class="ncl-label">Your presets${profile() ? ` · ${esc(profile().name)}` : ''}</div><span class="ncl-row-sub">From the Material test</span></div>${materialButtons(ownMaterials(), 'fit')}` : ''}
+          ${ownMaterials().length ? `<div class="ncl-row"><div class="ncl-label">Your presets${profile() ? ` · ${esc(profile().name)}` : ''}</div><span class="ncl-row-sub">From Calibrate</span></div>${materialButtons(ownMaterials(), 'fit')}` : ''}
           ${S.toolbox ? (() => { const t = N.laser.toolboxMaterials(S.toolbox.presets, S.laserId); return `<div class="ncl-row"><div class="ncl-label">Tested in Laser Toolbox${profile() ? ` · ${esc(profile().name)}` : ''}</div>${t.length ? '' : '<span class="ncl-row-sub">No presets saved for this laser yet</span>'}</div>${t.length ? materialButtons(t, 'fit') : ''}`; })() : ''}
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
@@ -620,7 +620,7 @@ export function mountApp(root, host) {
     return x0 < -1e-6 || y0 < -1e-6 || x0 + b.w > W + 1e-6 || y0 + b.h > H + 1e-6;
   }
 
-  // ---------- material test ----------
+  // ---------- calibrate (material, cut-through and focus tests) ----------
   const testOp = () => S.t.ops[S.t.op];
   const speedLabel = (mm) => String(Math.round(S.units === 'in' ? mm / 25.4 : mm));
   const isFocus = () => S.t.op === 'focus';
