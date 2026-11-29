@@ -134,3 +134,17 @@ test('the other tests and artwork never move Z on their own', () => {
   const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
   assert.equal(zMoves(N.gcode(job, {})).length, 0);
 });
+
+test('cut-through: one power, passes across, each cell cut its own number of times, labels scored first', () => {
+  const t = N.materialTest({ op: 'through', powers: [90], passesList: [1, 2, 3], speeds: [200, 500], cell: 10, gap: 0, interval: 0.1, labelPower: 20, labelSpeed: 500 });
+  assert.equal(t.gap, 1, 'cut cells keep a gap');
+  const cells = t.layers.filter((L) => L.id !== 'TL');
+  assert.deepEqual(cells.map((L) => [L.power, L.passes, L.role]).slice(0, 3), [[90, 1, 'cut'], [90, 2, 'cut'], [90, 3, 'cut']]);
+  assert.deepEqual(t.cells.map((c) => c.passes), [1, 2, 3, 1, 2, 3]);
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  assert.equal(job.layers[0].L.id, 'TL', 'labels before the cells fall out');
+  // a cell of n passes goes round its square n times: 4 sides each
+  for (const { L, moves } of job.layers) if (L.id !== 'TL') assert.equal(moves.filter((m) => !m.r).length, 4 * L.passes, L.name);
+  const g = N.gcode(job, { sMax: 1000 });
+  assert.ok(/S900\b/.test(g));
+});

@@ -9,12 +9,14 @@
 import { textStrokes, textWidth } from './strokefont.js';
 import { bounds } from './geom.js';
 
-export const TEST_OPS = ['engrave', 'score', 'cut'];
+export const TEST_OPS = ['engrave', 'score', 'cut', 'through'];
 // Where each test starts: power in %, speed in mm/min, and its cell look.
 export const TEST_DEFAULTS = {
   engrave: { pFrom: 10, pTo: 50, cols: 5, sFrom: 2000, sTo: 6000, rows: 4, passes: 1 },
   score: { pFrom: 5, pTo: 30, cols: 6, sFrom: 1000, sTo: 4000, rows: 4, passes: 1 },
   cut: { pFrom: 60, pTo: 100, cols: 5, sFrom: 200, sTo: 800, rows: 4, passes: 1 },
+  // cut-through: one power, passes across
+  through: { power: 90, passFrom: 1, passTo: 4, sFrom: 200, sTo: 800, rows: 4 },
   // the focus ladder: from Z0 up by zStep, lines of `length`
   focus: { zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40 },
 };
@@ -29,7 +31,7 @@ const square = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x,
 const LABELS = '#010101';
 // Scored and cut cells need a gap: at 0 they share edges, burned twice at
 // two settings
-export const minGap = (op) => (op === 'engrave' ? 0 : 1);
+export const minGap = (op) => (op === 'engrave' || op === 'focus' ? 0 : 1);
 export const cellColor = (r, c) => '#c' + ((r * 16 + c) & 0xfffff).toString(16).padStart(5, '0');
 
 // p: { op, powers: [%], speeds: [mm/min], cell, gap, interval, passes,
@@ -42,16 +44,21 @@ export function materialTest(p) {
   const st = p.speedText || ((s) => String(Math.round(s)));
   const left = Math.max(...p.speeds.map((s) => textWidth(st(s), h))) + pad;
   const art = [], layers = [], cells = [];
-  const role = p.op === 'cut' ? 'cut' : 'score';
+  const role = p.op === 'cut' || p.op === 'through' ? 'cut' : 'score';
+  // Columns: powers, or (a cut-through test, p.passesList) passes at one power
+  const cols = p.passesList
+    ? p.passesList.map((n) => ({ power: p.powers[0], passes: Math.max(1, n), label: `X${n}` }))
+    : p.powers.map((pw) => ({ power: pw, passes: Math.max(1, p.passes || 1), label: `${pw}%` }));
   p.speeds.forEach((speed, r) => {
-    p.powers.forEach((power, c) => {
+    cols.forEach(({ power, passes }, c) => {
       const x = left + c * step, y = r * step, color = cellColor(r, c);
-      cells.push({ r, c, power, speed, x, y, w: cell, color });
-      art.push({ pts: square(x, y, cell), closed: true, color, layer: `${power}% at ${st(speed)}`, filled: p.op === 'engrave' });
+      const name = `${power}% at ${st(speed)}${p.passesList ? ` x${passes}` : ''}`;
+      cells.push({ r, c, power, speed, passes, x, y, w: cell, color });
+      art.push({ pts: square(x, y, cell), closed: true, color, layer: name, filled: p.op === 'engrave' });
       layers.push({
-        id: `T${r}-${c}`, color, show: color, name: `${power}% at ${st(speed)}`, role, test: true,
+        id: `T${r}-${c}`, color, show: color, name, role, test: true,
         mode: p.op === 'engrave' ? 'Fill' : 'Line', shapes: 1, closed: 1,
-        speed, power, passes: Math.max(1, p.passes || 1),
+        speed, power, passes,
         interval: p.interval || 0.1, angle: 0, bidir: true, overscan: Math.min(2, cell / 4),
       });
     });
@@ -64,10 +71,9 @@ export function materialTest(p) {
     labels.push(...textStrokes(t, left - pad - textWidth(t, h), r * step + cell / 2 - h / 2, h));
   });
   const top = p.speeds.length * step - gap + pad;
-  const widest = Math.max(...p.powers.map((pw) => textWidth(`${pw}%`, 1)));
+  const widest = Math.max(...cols.map((col) => textWidth(col.label, 1)));
   const hp = Math.min(h, (step - 1) / widest);
-  p.powers.forEach((pw, c) => {
-    const t = `${pw}%`;
+  cols.forEach(({ label: t }, c) => {
     labels.push(...textStrokes(t, left + c * step + cell / 2 - textWidth(t, hp) / 2, top, hp));
   });
   for (const pts of labels) art.push({ pts, closed: false, color: LABELS, layer: 'Labels' });

@@ -285,7 +285,8 @@ export function mountApp(root, host) {
       'Size it, move it and frame it so you know it fits before the beam fires.',
       'A run of the job in the order the laser will do it, with the time it will take.',
     ][step - 1];
-    const lede = !testing ? ledeW : S.t.op === 'focus' ? 'Burn the same line at a row of heights above Z0, then tap the thinnest: that height is the laser’s focus.'
+    const lede = !testing ? ledeW : S.t.op === 'through' ? 'Cut at one power, speed up the side and passes across, then save the first cell that cut through as a cut preset.'
+      : S.t.op === 'focus' ? 'Burn the same line at a row of heights above Z0, then tap the thinnest: that height is the laser’s focus.'
       : 'Burn a grid on scrap of your material, power across and speed up, then save the cell that looks best as a preset.';
     const lm = S.m.laserMode, r = range(), who = profile()?.name || (spindle()?.num ? `Spindle ${spindle().num}` : 'Laser');
     const pill = !S.m.connected ? '<span class="ncl-dot"></span>Not connected'
@@ -621,18 +622,22 @@ export function mountApp(root, host) {
   const isFocus = () => S.t.op === 'focus';
   const ladderZs = () => { const o = S.t.ops.focus; return Array.from({ length: o.lines }, (_, i) => Math.round(i * o.zStep * 1000) / 1000); };
   const zLabel = (mm) => String(Math.round((S.units === 'in' ? mm / 25.4 : mm) * 1000) / 1000);
-  const testTitle = () => { const o = testOp(); return isFocus() ? `focus ladder, Z0 up to Z${zLabel(ladderZs().at(-1))} ${U()}, ${o.lines} lines` : `material test, ${S.t.op}, ${o.cols} powers x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`; };
+  const testTitle = () => { const o = testOp(); return isFocus() ? `focus ladder, Z0 up to Z${zLabel(ladderZs().at(-1))} ${U()}, ${o.lines} lines` : isThrough() ? `cut-through test, ${o.power}%, passes ${Math.min(o.passFrom, o.passTo)} to ${Math.max(o.passFrom, o.passTo)} x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`
+      : `material test, ${S.t.op}, ${o.cols} powers x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`; };
+  const isThrough = () => S.t.op === 'through';
   function testGrid() {
     const o = testOp();
-    const powers = [...new Set(N.spread(Math.min(o.pFrom, o.pTo), Math.max(o.pFrom, o.pTo), o.cols, 1))];
+    const powers = isThrough() ? [o.power] : [...new Set(N.spread(Math.min(o.pFrom, o.pTo), Math.max(o.pFrom, o.pTo), o.cols, 1))];
+    const lo = Math.min(o.passFrom, o.passTo), hi = Math.max(o.passFrom, o.passTo);
+    const passesList = isThrough() ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i) : null;
     const sStep = S.units === 'in' ? 25.4 : 10;
     // never a speed of 0, and no column or row repeated (1-3% over 10 columns)
     const uniq = (v) => [...new Set(v)];
     const speeds = uniq(N.spread(Math.min(o.sFrom, o.sTo), Math.max(o.sFrom, o.sTo), o.rows, sStep).map((v) => Math.max(sStep, v)));
     const mid = (v) => v[Math.floor((v.length - 1) / 2)];
     // Labels are scored: in a cut test at the lowest power, no more than 20%, and the fastest speed
-    const cut = S.t.op === 'cut';
-    return { powers, speeds, labelPower: cut ? Math.min(20, powers[0]) : mid(powers), labelSpeed: cut ? speeds[speeds.length - 1] : mid(speeds) };
+    const cut = S.t.op === 'cut' || isThrough();
+    return { powers, speeds, passesList, labelPower: cut ? Math.min(20, powers[0]) : mid(powers), labelSpeed: cut ? speeds[speeds.length - 1] : mid(speeds) };
   }
   // The test as artwork, layers and a planned job, its front-left corner on
   // the laser's spot or work zero
@@ -667,6 +672,14 @@ export function mountApp(root, host) {
     if (k === 'cell') S.t.cell = Math.max(3, Math.min(50, len(v)));
     if (k === 'gap') S.t.gap = Math.max(N.minGap(S.t.op), Math.min(20, len(v)));
     if (k === 'interval') S.t.interval = Math.max(0.02, len(v));
+    if (k === 'tPower') o.power = Math.max(1, Math.min(100, Math.round(v)));
+    if (k === 'passFrom' || k === 'passTo') {
+      o[k] = Math.max(1, Math.min(20, Math.round(v)));
+      // at most 8 columns
+      if (Math.abs(o.passTo - o.passFrom) > 7) { if (k === 'passFrom') o.passTo = o.passFrom + 7 * Math.sign(o.passTo - o.passFrom || 1); else o.passFrom = o.passTo - 7 * Math.sign(o.passTo - o.passFrom || 1); }
+      const other = root.querySelector(`input[data-t="${k === 'passFrom' ? 'passTo' : 'passFrom'}"]`);
+      if (other) other.value = k === 'passFrom' ? o.passTo : o.passFrom;
+    }
     if (isFocus()) {
       const f = S.t.ops.focus;
       if (k === 'fPower') f.power = Math.max(1, Math.min(100, v));
@@ -679,10 +692,10 @@ export function mountApp(root, host) {
       rememberTest();
       return redrawTest(false);
     }
-    t.value = { pFrom: () => o.pFrom, pTo: () => o.pTo, cols: () => o.cols, rows: () => o.rows, passes: () => o.passes,
+    t.value = { tPower: () => o.power, passFrom: () => o.passFrom, passTo: () => o.passTo, pFrom: () => o.pFrom, pTo: () => o.pTo, cols: () => o.cols, rows: () => o.rows, passes: () => o.passes,
       sFrom: () => speedOut(o.sFrom), sTo: () => speedOut(o.sTo), cell: () => plain(S.t.cell), gap: () => plain(Math.max(N.minGap(S.t.op), S.t.gap)),
       interval: () => plain(S.t.interval, S.units === 'in' ? 4 : 2) }[k]();
-    const grid = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows'].includes(k);
+    const grid = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows', 'tPower', 'passFrom', 'passTo'].includes(k);
     if (grid && S.t.pick) { S.t.pick = null; S.t.save = null; } else if (!grid || !S.t.save) { rememberTest(); return redrawTest(false); }
     rememberTest();
     redrawTest(true);
@@ -715,6 +728,7 @@ export function mountApp(root, host) {
   const testSummary = () => {
     const j = S.tjob, b = j.bounds, g = S.tbuilt;
     if (isFocus()) return `${g.zs.length} lines · Z0 up to Z${zLabel(g.zs.at(-1))} ${U()} · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
+    if (isThrough()) return `${g.passesList.length} passes × ${g.speeds.length} speeds at ${g.powers[0]}% · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
     return `${g.powers.length} powers × ${g.speeds.length} speeds · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
   };
   function testChecks() {
@@ -732,19 +746,19 @@ export function mountApp(root, host) {
   function testFooter() {
     const o = testOp();
     return `<button class="ncl-back" type="button" data-act="wizard">${S.art ? 'Back to your artwork' : 'Back'}</button>
-      <span class="ncl-foot-note">${esc(`${isFocus() ? `${o.lines} lines` : `${o.cols * o.rows} cells`} · ${clock(S.tjob.stats.seconds)}`)}</span>
+      <span class="ncl-foot-note">${esc(`${isFocus() ? `${o.lines} lines` : `${S.tbuilt.cells.length} cells`} · ${clock(S.tjob.stats.seconds)}`)}</span>
       <button class="ncl-back" type="button" data-act="save">${ICONS.save} Save .nc</button>
       <button class="ncl-next" type="button" data-act="load" ${testBlocked() ? 'disabled' : ''}>${ICONS.load} Load the test</button>`;
   }
   function stepTest() {
     if (!S.tjob) buildTest();
     const o = testOp(), op = S.t.op, at = (k) => `data-t="${k}"`;
-    const ops = [['engrave', 'Engrave'], ['score', 'Score'], ['cut', 'Cut'], ['focus', 'Focus']];
+    const ops = [['engrave', 'Engrave'], ['score', 'Score'], ['cut', 'Cut'], ['through', 'Passes'], ['focus', 'Focus']];
     return `
       <div class="ncl-col ncl-side ncl-test-side">
         <div class="ncl-card">
           <div class="ncl-label">What to test</div>
-          <div class="ncl-seg">${ops.map(([k, t]) => `<button type="button" class="${k === op ? 'sel' : ''}" data-top="${k}">${t}</button>`).join('')}</div>
+          <div class="ncl-seg ncl-ops">${ops.map(([k, t]) => `<button type="button" class="${k === op ? 'sel' : ''}" data-top="${k}">${t}</button>`).join('')}</div>
           ${op === 'focus' ? '' : `<div class="ncl-field"><label>Material</label><input class="ncl-input ncl-text" type="text" autocomplete="off" data-text="material" value="${esc(S.t.material)}" placeholder="Birch plywood 3 mm" aria-label="Material"></div>`}
           <div class="ncl-label">Start from</div>
           <div class="ncl-start-row">
@@ -756,9 +770,12 @@ export function mountApp(root, host) {
         ${op === 'focus' ? ladderCards() : `<div class="ncl-card ncl-wide">
           <div class="ncl-label">Grid</div>
           <div class="ncl-trio">
-            ${numField('Power from', '%', at('pFrom'), o.pFrom, null, { step: 5, min: 1, max: 100 })}
+            ${op === 'through' ? `${numField('Power', '%', at('tPower'), o.power, null, { step: 5, min: 1, max: 100 })}
+            ${numField('Passes from', '', at('passFrom'), o.passFrom, null, { step: 1, min: 1, max: 20, integer: true })}
+            ${numField('Passes to', '', at('passTo'), o.passTo, null, { step: 1, min: 1, max: 20, integer: true })}`
+            : `${numField('Power from', '%', at('pFrom'), o.pFrom, null, { step: 5, min: 1, max: 100 })}
             ${numField('Power to', '%', at('pTo'), o.pTo, null, { step: 5, min: 1, max: 100 })}
-            ${numField('Columns', '', at('cols'), o.cols, null, { step: 1, min: 2, max: 10, integer: true })}
+            ${numField('Columns', '', at('cols'), o.cols, null, { step: 1, min: 2, max: 10, integer: true })}`}
           </div>
           <div class="ncl-trio">
             ${numField('Speed from', speedUnit(), at('sFrom'), speedOut(o.sFrom), 'feed', { step: S.units === 'in' ? 10 : 250, min: 1 })}
@@ -772,16 +789,16 @@ export function mountApp(root, host) {
             ${numField('Cell size', U(), at('cell'), plain(S.t.cell), 'length', { step: lenStep(1, 0.05), min: lenStep(3, 0.15), max: lenStep(50, 1.95) })}
             ${numField('Gap', U(), at('gap'), plain(Math.max(N.minGap(op), S.t.gap)), 'length', { step: lenStep(1, 0.05), min: N.minGap(op) && lenStep(1, 0.04), max: lenStep(20, 0.75) })}
             ${op === 'engrave' ? numField('Line spacing', U(), at('interval'), plain(S.t.interval, S.units === 'in' ? 4 : 2), 'length', { step: lenStep(0.01, 0.001), min: lenStep(0.02, 0.001) }) : ''}
-            ${numField('Passes', '', at('passes'), o.passes, null, { step: 1, min: 1, max: 20, integer: true })}
+            ${op === 'through' ? '' : numField('Passes', '', at('passes'), o.passes, null, { step: 1, min: 1, max: 20, integer: true })}
           </div>
-          <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Speeds beside the rows and powers above the columns, burned as thin lines</div></div>
+          <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Speeds beside the rows and ${op === 'through' ? 'passes' : 'powers'} above the columns, burned as thin lines</div></div>
             <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Labels" data-act="tlabels"></button></div>
         </div>`}
       </div>
       <div class="ncl-col ncl-grow">
         <div class="ncl-card ncl-viewcard"><div class="ncl-view"><svg data-test></svg>
           <div class="ncl-ov tl"><span class="ncl-tag" data-test-summary>${testSummary()}</span></div>
-          <div class="ncl-ov bl"><span class="ncl-tag">${op === 'focus' ? `Each line at its Z (${U()}), lowest at the front · Tap the thinnest line` : `Rows: speed in ${speedUnit()} · Columns: power · Tap a cell to save it`}</span></div>
+          <div class="ncl-ov bl"><span class="ncl-tag">${op === 'focus' ? `Each line at its Z (${U()}), lowest at the front · Tap the thinnest line` : op === 'through' ? `Rows: speed in ${speedUnit()} · Columns: passes · Tap the first cell that cut through` : `Rows: speed in ${speedUnit()} · Columns: power · Tap a cell to save it`}</span></div>
         </div></div>
         <div class="ncl-pair">${saveCard()}${laserCard()}</div>
         <div data-test-checks>${testChecks()}</div>
@@ -820,7 +837,8 @@ export function mountApp(root, host) {
     if (!el || !S.tbuilt) return;
     const { art, cells, size } = S.tbuilt, pad = Math.max(size[0], size[1]) * 0.06;
     el.setAttribute('viewBox', `${-pad} ${-size[1] - pad} ${size[0] + 2 * pad} ${size[1] + 2 * pad}`);
-    const sw = Math.max(size[0], size[1]) / 300, maxS = Math.max(...S.tbuilt.speeds), pick = S.t.pick;
+    const sw = Math.max(size[0], size[1]) / 300, pick = S.t.pick;
+    const energy = (c) => (c.power * (c.passes || 1)) / c.speed, maxE = Math.max(...cells.map(energy));
     let html = `<rect x="${-pad / 2}" y="${-size[1] - pad / 2}" width="${size[0] + pad}" height="${size[1] + pad}" rx="${pad / 4}" fill="var(--ncl-material)" opacity=".55"/>`;
     if (isFocus()) {
       for (const s of art) html += `<polyline points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
@@ -833,12 +851,12 @@ export function mountApp(root, host) {
     }
     for (const c of cells) {
       // darker for more power and slower speed: roughly the energy per length
-      const dark = Math.min(1, (c.power / 100) * Math.sqrt(maxS / c.speed) * 0.9);
+      const dark = Math.min(1, 0.1 + 0.9 * Math.sqrt(energy(c) / maxE));
       const y = -(c.y + c.w);
       if (S.t.op === 'engrave') html += `<rect x="${c.x}" y="${y}" width="${c.w}" height="${c.w}" fill="var(--ncl-burn)" fill-opacity="${(0.12 + dark * 0.85).toFixed(3)}"/>`;
       else html += `<rect x="${c.x}" y="${y}" width="${c.w}" height="${c.w}" fill="none" stroke="var(--ncl-burn)" stroke-width="${(sw * (0.6 + dark * 3)).toFixed(3)}" stroke-opacity="${(0.35 + dark * 0.65).toFixed(3)}"/>`;
       const on = pick && pick.r === c.r && pick.c === c.c;
-      html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${c.w + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}</title></rect>`;
+      html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${c.w + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}${isThrough() ? `, ${c.passes} pass${c.passes > 1 ? 'es' : ''}` : ''}</title></rect>`;
     }
     for (const s of art) if (s.layer === 'Labels') html += `<polyline points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
     el.innerHTML = html;
@@ -852,7 +870,7 @@ export function mountApp(root, host) {
     const [r, c] = id.split('-').map(Number), cell = S.tbuilt?.cells.find((x) => x.r === r && x.c === c);
     if (!cell) return;
     S.t.pick = { r, c };
-    S.t.save = isFocus() ? { z: cell.z } : { power: cell.power, speed: cell.speed, passes: testOp().passes };
+    S.t.save = isFocus() ? { z: cell.z } : { power: cell.power, speed: cell.speed, passes: cell.passes };
     redrawTest(true);
   }
   function saveField(t, v) {
@@ -873,6 +891,7 @@ export function mountApp(root, host) {
       ${cur != null ? `<div class="ncl-saved"><span class="ncl-chip">Focus Z ${zLabel(cur)} ${U()}<button type="button" class="ncl-chip-x" data-act="clearfocus" aria-label="Clear the focus height">×</button></span></div>` : ''}
     </div>`;
   }
+  const presetOp = () => (S.t.op === 'through' ? 'cut' : S.t.op);
   function saveCard() {
     if (isFocus()) return focusCard();
     const sv = S.t.save, mine = S.presets.map((p, i) => ({ p, i })).filter(({ p }) => !p.laserId || !S.laserId || p.laserId === S.laserId);
@@ -884,7 +903,7 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), 'data-save="speed"', speedOut(sv.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: 1 })}
           ${numField('Passes', '', 'data-save="passes"', sv.passes, null, { step: 1, min: 1, max: 20, integer: true })}
         </div>
-        <button class="ncl-btn" type="button" data-act="savepreset">Save as ${esc(S.t.material || 'this material')} · ${esc(S.t.op)}</button>`
+        <button class="ncl-btn" type="button" data-act="savepreset">Save as ${esc(S.t.material || 'this material')} · ${esc(presetOp())}</button>`
         : '<div class="ncl-row-sub">After the burn, tap the cell that looks best: its power and speed come here, to save for this material. Saved presets show on the Layers step.</div>'}
       ${list}
     </div>`;
@@ -926,7 +945,7 @@ export function mountApp(root, host) {
     if (!S.t.material) { const f = root.querySelector('[data-text="material"]'); f?.setAttribute('aria-invalid', 'true'); f?.focus(); return flash('Name the material first, so the preset can be found on the Layers step.'); }
     btn.disabled = true;
     try {
-      const preset = N.makePreset({ material: S.t.material, op: S.t.op, power: sv.power, speed: sv.speed, passes: sv.passes,
+      const preset = N.makePreset({ material: S.t.material, op: presetOp(), power: sv.power, speed: sv.speed, passes: sv.passes,
         interval: S.t.interval, focusZ: testFocusZ(), laser: profile(), range: range() });
       await writePresets((saved) => N.addPreset(saved, preset));
       flash(`Saved: ${preset.material}, ${preset.op} at ${preset.power}% and ${speedLabel(preset.feed)} ${speedUnit()}.`);
@@ -1252,7 +1271,7 @@ export function mountApp(root, host) {
     if (!el) { el = document.createElement('div'); el.className = 'ncl-toast'; el.setAttribute('role', 'status'); root.appendChild(el); }
     el.textContent = S.toast;
   }
-  const programName = () => (S.view === 'test' ? (isFocus() ? `ncLaser focus ladder ${testOp().lines} lines` : `ncLaser test ${S.t.op} ${testOp().cols}x${testOp().rows}`) : (S.file?.name || 'artwork').replace(/\.[^.]+$/, '')) + '.nc';
+  const programName = () => (S.view === 'test' ? (isFocus() ? `ncLaser focus ladder ${testOp().lines} lines` : isThrough() ? `ncLaser cut-through ${testOp().power}pct ${S.tbuilt?.passesList?.length || ''}x${testOp().rows}` : `ncLaser test ${S.t.op} ${testOp().cols}x${testOp().rows}`) : (S.file?.name || 'artwork').replace(/\.[^.]+$/, '')) + '.nc';
   function program() {
     const testing = S.view === 'test';
     if (testing) buildTest(); else refreshJob();
