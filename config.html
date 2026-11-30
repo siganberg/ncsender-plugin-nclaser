@@ -150,6 +150,20 @@
   .ncl-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .ncl-static { height: 42px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--color-surface); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 15px; white-space: nowrap; }
   .ncl-seg.ncl-ops button { padding: 8px 4px !important; }
+  .ncl-how { display: flex; flex-direction: column; gap: 6px; }
+  .ncl-how-play { display: block; width: 100%; padding: 0 !important; border: 0 !important; background: transparent !important; cursor: pointer; }
+  .ncl-how-row .ncl-how-play, .ncl-steps-card .ncl-how-play { width: 55%; flex-shrink: 0; }
+  .ncl-steps-card .ncl-how-play { width: 340px; }
+  .ncl-how-svg { display: block; width: 100%; height: auto; max-height: 150px; background: var(--color-surface); border-radius: 8px; }
+  /* the grid tests: landscape, the figure beside the preview; portrait, in What to test */
+  .ncl-how-row { display: none; }
+  .ncl-how-row > .ncl-how { flex-direction: row; align-items: center; gap: 14px; }
+  
+  .ncl-viewcard.ncl-test-view { flex-direction: row; align-items: stretch; }
+  .ncl-viewcard.ncl-test-view > .ncl-how { width: clamp(280px, 30%, 420px); flex-shrink: 0; justify-content: center; }
+  .ncl-viewcard.ncl-test-view > .ncl-view { flex: 1; }
+  .ncl-steps-card > .ncl-how { flex-direction: row; align-items: center; gap: 14px; }
+  
   /* Calibrate > Offset: numbered steps, readouts, the confirm-before-send box */
   .ncl-steps-list { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 14px; }
   .ncl-steps-list li { line-height: 1.45; }
@@ -257,6 +271,8 @@
     .ncl-side .ncl-drop-strip { flex: 1; justify-content: center; }
     /* Calibrate: What to test beside Cells, the Grid full width */
     .ncl-side.ncl-test-side { width: auto; grid-auto-flow: row dense; }
+    .ncl-how-row { display: flex; }
+    .ncl-viewcard.ncl-test-view > .ncl-how { display: none; }
     /* the preset card and the laser card one above the other: three fields a row need the width */
     .ncl-pair { grid-template-columns: 1fr; }
     .ncl-top { padding: 18px 18px 0; } .ncl-body { padding: 16px 18px; } .ncl-foot { padding: 12px 18px; }
@@ -285,7 +301,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx2e8hzr';
+  var BUILD = '0.1.0-mx2uqvzq';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

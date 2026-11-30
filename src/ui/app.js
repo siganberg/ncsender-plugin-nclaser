@@ -3,6 +3,7 @@ import * as N from '../core/index.js';
 import { readSvg } from './svg.js';
 import { loadPdfjs } from './pdfjs.js';
 import { Sim } from './sim.js';
+import { howFigure, HOW_TEXT } from './howfig.js';
 import * as store from './store.js';
 import { wireUnitFields, wireSteppers, parseUnitValue, unitValueProblem } from 'ncsender-unit-input';
 
@@ -785,6 +786,10 @@ export function mountApp(root, host) {
       <button class="ncl-back" type="button" data-act="save">${ICONS.save} Save .nc</button>
       <button class="ncl-next" type="button" data-act="load" ${testBlocked() ? 'disabled' : ''}>${ICONS.load} Load the test</button>`;
   }
+  // What the picked test does: a looping side view (still with reduced motion) and a line under it
+  const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
+  // (the grid tests have it twice: beside the preview in landscape, in What to test in portrait; CSS shows one)
+  const howCard = (op, where = 'side') => `<div class="ncl-how ncl-how-${where}"><button type="button" class="ncl-how-play" data-act="howplay" data-op="${op}" data-where="${where}" aria-label="Play the animation again" title="Play again">${howFigure(op, reducedMotion(), `ncl-how-clip-${where}`)}</button><div class="ncl-row-sub">${HOW_TEXT[op]}</div></div>`;
   function stepTest() {
     if (!S.tjob || isOffset()) buildTest();
     const o = testOp(), op = S.t.op, at = (k) => `data-t="${k}"`;
@@ -803,6 +808,7 @@ export function mountApp(root, host) {
           </div>
           <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? 'Put the laser at Z0 over the scrap first.' : focusOn() ? `Put the laser at Z0 (as for the focus ladder): it goes to focus Z ${zLabel(ownFocus())} ${U()} before burning.` : 'Focus the laser on the scrap first.'}</div>
         </div>
+        <div class="ncl-card ncl-wide ncl-how-row">${howCard(op)}</div>
         ${op === 'focus' ? ladderCards() : `<div class="ncl-card ncl-wide">
           <div class="ncl-label">Grid</div>
           <div class="ncl-trio">
@@ -832,7 +838,7 @@ export function mountApp(root, host) {
         </div>`}
       </div>
       <div class="ncl-col ncl-grow">
-        <div class="ncl-card ncl-viewcard"><div class="ncl-view"><svg data-test></svg>
+        <div class="ncl-card ncl-viewcard ncl-test-view">${howCard(op, 'view')}<div class="ncl-view"><svg data-test></svg>
           <div class="ncl-ov tl"><span class="ncl-tag" data-test-summary>${testSummary()}</span></div>
           <div class="ncl-ov bl"><span class="ncl-tag">${op === 'focus' ? `Each line at its Z (${U()}), lowest at the front · Tap the thinnest line` : op === 'through' ? `Rows: speed in ${speedUnit()} · Columns: passes · Tap the first cell that cut through` : `Rows: speed in ${speedUnit()} · Columns: power · Tap a cell to save it`}</span></div>
         </div></div>
@@ -947,7 +953,7 @@ export function mountApp(root, host) {
         <div>${laserCard()}</div>
       </div>
       <div class="ncl-col ncl-grow">
-        <div class="ncl-card ncl-steps-card"><div class="ncl-label">Steps</div><ol class="ncl-steps-list">${steps.join('')}</ol>
+        <div class="ncl-card ncl-steps-card">${howCard('offset', 'steps')}<div class="ncl-label">Steps</div><ol class="ncl-steps-list">${steps.join('')}</ol>
 </div>
       </div>`;
   }
@@ -1320,6 +1326,7 @@ export function mountApp(root, host) {
       case 'test': S.view = 'test'; buildTest(); render(); return recheck();
       case 'wizard': return go(S.step);
       case 'tlabels': S.t.labels = !S.t.labels; return testChanged();
+      case 'howplay': t.innerHTML = howFigure(t.dataset.op, reducedMotion(), `ncl-how-clip-${t.dataset.where}`); return;
       case 'savepreset': return savePreset(t);
       case 'loadmark': return loadMark(t);
       case 'crossonmark': return onMark('cross');
