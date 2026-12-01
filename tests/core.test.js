@@ -130,3 +130,19 @@ test('colours: a layer colour is darkened on light material, lightened on the da
   assert.ok(color.contrast(color.parse(dark), [30, 36, 46]) >= 3, dark);
   assert.equal(color.readableOn('#ff5555', [30, 36, 46], 3), '#ff5555');
 });
+
+test('colours: every material and common layer colour reaches WCAG AA for graphics (3:1), with margin, and over its own fill', async () => {
+  const { color, MATERIALS } = await import('../src/core/index.js');
+  const { displayColor } = await import('../src/core/layers.js');
+  const beds = [[30, 36, 46], [20, 24, 30], [45, 52, 64]];
+  const raws = ['#ff0000', '#0000ff', '#000000', '#808080', '#ff00ff', '#00a000', '#ffff00', '#ffffff', '#8fa3b8', '#3a2a1a'];
+  for (const bed of beds) {
+    const bgs = [bed, color.over(bed, 0.7, [0x6f, 0x8a, 0xa8]), ...MATERIALS.map((m) => color.over(color.parse(m.swatch), 0.7, bed))];
+    for (const bg of bgs) for (const raw of raws) {
+      const col = color.parse(color.readableOn(displayColor(raw), bg, 4.5));
+      assert.ok(color.contrast(col, bg) >= 4.5, `${raw} on ${bg}`);
+      const a = color.fillAlpha(col, bg, 3);
+      assert.ok(color.contrast(col, color.over(col, a, bg)) >= 3, `${raw} over its fill on ${bg}`);
+    }
+  }
+});

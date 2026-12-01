@@ -446,9 +446,20 @@ export function mountApp(root, host) {
     } catch { /* not in a page */ }
     return [30, 36, 46];
   }
+  // The Artwork step's view: a radial gradient, lightest in the middle
+  // (.ncl-view: the muted surface 70% with #6f8aa8); colours must read there
+  function viewRgb() {
+    try {
+      const m = N.color.parse(getComputedStyle(root).getPropertyValue('--color-surface-muted'));
+      if (m) return N.color.over(m, 0.7, [0x6f, 0x8a, 0xa8]);
+    } catch { /* not in a page */ }
+    return N.color.over([30, 36, 46], 0.7, [0x6f, 0x8a, 0xa8]);
+  }
   // Each layer's colour as drawn on a background: darkened on light material,
-  // lightened on the dark bed, just enough to read (contrast 3:1)
-  const shown = (L, bg) => N.color.readableOn(L.show, bg, 3);
+  // lightened on the dark bed, to WCAG 4.5:1 (AA asks 3:1 for graphics: the
+  // rest is margin for a theme a little off what's read here)
+  const LINE_CONTRAST = 4.5;
+  const shown = (L, bg) => N.color.readableOn(L.show, bg, LINE_CONTRAST);
 
   // Artwork preview in an <svg>, Y up, burn order on top
   function drawArt(el, { animate = false, focus = null, material = false } = {}) {
@@ -459,11 +470,11 @@ export function mountApp(root, host) {
     const byColor = new Map(S.layers.map((L) => [L.color, L]));
     // On the Layers step the artwork sits on the picked material's colour
     const swatch = N.color.parse(mat()?.swatch) || N.color.parse('#d9c3a0'), bed = bedRgb();
-    const bg = material ? N.color.over(swatch, 0.7, bed) : bed;
+    const bg = material ? N.color.over(swatch, 0.7, bed) : viewRgb();
     // a halo under each line, the opposite of the line's shift: light under
     // darkened lines on material, dark under lightened ones on the bed
     const halo = N.color.luminance(bg) > 0.18 ? 'rgba(255, 255, 255, .45)' : 'var(--ncl-casing)';
-    let html = material ? `<rect x="${b.x0 - pad / 3}" y="${-b.y1 - pad / 3}" width="${b.w + pad / 1.5}" height="${b.h + pad / 1.5}" rx="${pad / 4}" fill="${N.color.hex(swatch)}" opacity=".7"/>` : '';
+    let html = material ? `<rect x="${b.x0 - pad / 3}" y="${-b.y1 - pad / 3}" width="${b.w + pad / 1.5}" height="${b.h + pad / 1.5}" rx="${pad / 4}" fill="${N.color.hex(bg)}"/>` : '';
     let i = 0;
     const order = [...S.layers].sort((a, c) => N.ROLE_ORDER[a.mode === 'Fill' ? 'fill' : a.role] - N.ROLE_ORDER[c.mode === 'Fill' ? 'fill' : c.role]);
     for (const L of order) {
@@ -471,17 +482,18 @@ export function mountApp(root, host) {
       const shapes = S.art.filter((s) => s.color === L.color);
       if (L.mode === 'Fill') {
         const d = shapes.filter((s) => s.closed).map((s) => 'M' + s.pts.map((p) => `${p[0].toFixed(3)} ${(-p[1]).toFixed(3)}`).join('L') + 'Z').join('');
-        if (d) html += `<path d="${d}" fill="${col}" fill-opacity="${dim ? 0.12 : 0.35}" fill-rule="evenodd" stroke="none" class="${animate ? 'ncl-fillin' : ''}" style="animation-delay:${1.2}s"/>`;
+        // as strong as it can be with the outline still at 3:1 over it
+        const fa = N.color.fillAlpha(col, bg, 3);
+        if (d) html += `<path d="${d}" fill="${col}" fill-opacity="${dim ? Math.round(fa * 50) / 100 : fa}" fill-rule="evenodd" stroke="none" class="${animate ? 'ncl-fillin' : ''}" style="animation-delay:${1.2}s"/>`;
       }
       for (const s of shapes) {
         const pts = s.pts.map((p) => `${p[0].toFixed(3)},${(-p[1]).toFixed(3)}`).join(' ');
         const delay = animate ? `style="animation-delay:${Math.min(1.5, i++ * 0.04).toFixed(2)}s"` : '';
-        // a dark casing under each line, so any layer colour reads on light
-        // material (grey on plywood) as well as on the dark bed
-        const op = dim ? (material ? 0.5 : 0.3) : L.mode === 'Off' ? 0.5 : 1, dash = L.mode === 'Off' ? `stroke-dasharray="${sw * 4} ${sw * 4}"` : '';
-        // widths in screen pixels, whatever the artwork's size: a laser's real
-        // kerf (~0.1 mm) would be a hairline; on material the lines are bolder
-        const w = L.mode === 'Off' ? 1.4 : material ? 2.6 : 1.8, cls = animate ? 'pathLength="1" class="ncl-draw"' : '';
+        // Lines keep their full colour (contrast); the other layers are drawn
+        // thinner, not faded, and an Off layer dashed. Widths in screen pixels:
+        // a laser's real kerf (~0.1 mm) would be a hairline.
+        const op = 1, dash = L.mode === 'Off' ? `stroke-dasharray="${sw * 4} ${sw * 4}"` : '';
+        const w = L.mode === 'Off' ? 1.2 : dim ? (material ? 1.4 : 1.1) : material ? 2.6 : 1.8, cls = animate ? 'pathLength="1" class="ncl-draw"' : '';
         const px = 'vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"';
         html += `<polyline points="${pts}" fill="none" stroke="${halo}" stroke-width="${w * 2.2}" ${px} ${cls} ${delay} opacity="${op}" ${dash}/>`;
         html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" ${px} ${cls} ${delay} opacity="${op}" ${dash}/>`;
@@ -507,7 +519,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-side ncl-picture">
         <div class="ncl-card ncl-viewcard">
           <div class="ncl-view"><svg data-art></svg>
-            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode}` : 'Tap a layer to see it here'}</span></div></div>
+            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap one to pick it out'}</span></div></div>
           <div class="ncl-order"><span class="ncl-label">Burn order</span>${N.burnOrder(S.layers).map((L, i) => `${i ? '<span aria-hidden="true">→</span>' : ''}<span class="ncl-chip"><span class="ncl-sw" style="background:${L.show}"></span>${esc(L.name)}</span>`).join('')}</div>
         </div>
         ${laserCard()}
@@ -660,7 +672,7 @@ export function mountApp(root, host) {
       const pts = s.pts.map((p) => { const q = workToBed(p[0], p[1]); return `${q[0].toFixed(2)},${fy(q[1]).toFixed(2)}`; }).join(' ');
       const col = shown(L, bedRgb());
       art += `<polyline points="${pts}" fill="none" stroke="var(--ncl-casing)" stroke-width="3.4" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>`
-        + `<polyline points="${pts}" fill="${L.mode === 'Fill' && s.closed ? col : 'none'}" fill-opacity=".3" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>`;
+        + `<polyline points="${pts}" fill="${L.mode === 'Fill' && s.closed ? col : 'none'}" fill-opacity="${N.color.fillAlpha(col, bedRgb(), 3)}" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>`;
     }
     const out = x0 < -1e-6 || y0 < -1e-6 || x0 + b.w > W + 1e-6 || y0 + b.h > H + 1e-6;
     html += `<g class="ncl-art" data-drag>${art}<rect x="${x0}" y="${fy(y0 + b.h)}" width="${b.w}" height="${b.h}" fill="transparent" stroke="${out ? 'var(--color-danger)' : 'var(--color-accent)'}" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/></g>`;
@@ -1349,7 +1361,8 @@ export function mountApp(root, host) {
 
   root.addEventListener('click', (e) => {
     const card = e.target.closest('[data-focus]');
-    if (card && !e.target.closest('button, input') && S.focus !== card.dataset.focus) { S.focus = card.dataset.focus; render(); return; }
+    // tapping a layer picks it out in the preview; tapping it again shows all
+    if (card && !e.target.closest('button, input')) { S.focus = S.focus === card.dataset.focus ? null : card.dataset.focus; render(); return; }
     const t = e.target.closest('button');
     if (!t || t.disabled) return;
     const d = t.dataset;
@@ -1385,6 +1398,7 @@ export function mountApp(root, host) {
       case 'save': return saveProgram(t);
       case 'test': S.view = 'test'; buildTest(); render(); return recheck();
       case 'wizard': return go(S.step);
+      case 'alllayers': S.focus = null; render(); return;
       case 'tlabels': S.t.labels = !S.t.labels; return testChanged();
       case 'howplay': t.innerHTML = howFigure(t.dataset.op, reducedMotion(), `ncl-how-clip-${t.dataset.where}`); return;
       case 'savepreset': return savePreset(t);

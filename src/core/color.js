@@ -29,11 +29,24 @@ export function readableOn(color, bg, min = 3) {
   const c = Array.isArray(color) ? color : parse(color);
   const b = Array.isArray(bg) ? bg : parse(bg);
   if (!c || !b) return typeof color === 'string' ? color : hex(c || [128, 128, 128]);
-  if (contrast(c, b) >= min) return hex(c);
+  // checked on the colour as written (whole RGB values), so rounding can't
+  // drop it under the line
+  const ok = (rgb) => contrast(parse(hex(rgb)), b) >= min;
+  if (ok(c)) return hex(c);
   const to = luminance(b) > 0.18 ? [0, 0, 0] : [255, 255, 255];
-  for (let t = 0.05; t <= 1.0001; t += 0.05) {
+  for (let t = 0.02; t <= 1.0001; t += 0.02) {
     const m = over(to, t, c);
-    if (contrast(m, b) >= min) return hex(m);
+    if (ok(m)) return hex(m);
   }
   return hex(to);
+}
+
+// How strong a fill of `color` can be under its own outline: the largest
+// opacity (up to `max`) that keeps the outline at `min` contrast against the
+// filled area.
+export function fillAlpha(color, bg, min = 3, max = 0.35) {
+  const c = Array.isArray(color) ? color : parse(color), b = Array.isArray(bg) ? bg : parse(bg);
+  if (!c || !b) return 0.15;
+  for (let a = max; a > 0.04; a -= 0.01) if (contrast(c, over(c, a, b)) >= min) return Math.round(a * 100) / 100;
+  return 0.04;
 }
