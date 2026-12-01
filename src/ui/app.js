@@ -4,6 +4,7 @@ import { readSvg } from './svg.js';
 import { loadPdfjs } from './pdfjs.js';
 import { Sim } from './sim.js';
 import { howFigure, HOW_TEXT } from './howfig.js';
+import { pickHint, hintCells, HINT_SECONDS } from './pickhint.js';
 import * as store from './store.js';
 import { wireUnitFields, wireSteppers, parseUnitValue, unitValueProblem } from 'ncsender-unit-input';
 
@@ -1144,7 +1145,7 @@ export function mountApp(root, host) {
         const on = pick && pick.r === c.r;
         html += `<rect x="${-sw}" y="${-(c.y + c.h)}" width="${c.x + c.w + 2 * sw}" height="${c.h}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-0" style="cursor:pointer"><title>Z ${zLabel(c.z)} ${U()}</title></rect>`;
       }
-      el.innerHTML = html;
+      el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => p.r - q.r).map((c) => ({ x: -sw, y: -(c.y + c.h), w: c.x + c.w + 2 * sw, h: c.h })), pad, size);
       return;
     }
     for (const c of cells) {
@@ -1157,7 +1158,20 @@ export function mountApp(root, host) {
       html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${c.w + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}${isThrough() ? `, ${c.passes} pass${c.passes > 1 ? 'es' : ''}` : ''}</title></rect>`;
     }
     for (const s of art) if (s.layer === 'Labels') html += `<polyline points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    el.innerHTML = html;
+    el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => energy(p) - energy(q)).map((c) => ({ x: c.x, y: -(c.y + c.w), w: c.w, h: c.w })), pad, size);
+  }
+  // The first time each test is shown (per opening), a pointer shows that
+  // cells are tapped to pick one; redraws while it plays carry it on.
+  const hintStart = {};
+  function testHint(el, boxes, pad, size) {
+    if (S.t.pick || reducedMotion()) return '';
+    const now = performance.now(), key = S.t.op;
+    hintStart[key] ??= now;
+    const gone = (now - hintStart[key]) / 1000;
+    if (gone >= HINT_SECONDS) return '';
+    let t = 0;
+    try { t = el.getCurrentTime(); } catch {}
+    return pickHint(hintCells(boxes), { x: -pad, y: -size[1] - pad, w: size[0] + 2 * pad, h: size[1] + 2 * pad }, t - gone);
   }
   // The svg's cells are drawn as <rect>s, not buttons: clicks reach them here
   root.addEventListener('click', (e) => {
