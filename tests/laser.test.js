@@ -65,7 +65,7 @@ test('the G-code burns at the laser range: 20% is S200 on S0-1000, not S4800 fro
   const g = N.gcode(j, { name: 'x', ...r });
   assert.ok(/G1 [^\n]*S200\b/.test(g), 'burns at S200');
   assert.ok(!/S4800/.test(g));
-  assert.match(g, /power S0-S1000 = 0-100%/);
+  assert.match(g, /power 1-100% = S0-S1000/);
 });
 
 test('the old maxS option still works', () => {
@@ -189,4 +189,25 @@ test('presets saved for a laser no longer in the Tool Library count for the pick
   assert.deepEqual(one, ['Oak', 'Ply', 'Card', 'Slate'], 'one laser: everything saved before counts for it');
   const two = N.laser.presetMaterials(pres, 'tool:42', 'nl:', ['tool:42', 'tool:9']).map((m) => m.name);
   assert.deepEqual(two, ['Oak', 'Ply', 'Card'], "the other laser's own preset stays with it");
+});
+
+test('laser tools: common laser names found, laser-cut and lasercut bits not', () => {
+  const found = (name) => N.laser.laserTools([{ id: 1, name, type: 'flat' }]).length === 1;
+  for (const n of ['Laser Engraver 10W', 'xTool 20W Laser Cutting Module', 'Laser etcher', 'Opt Lasers PLH3D', 'LaserTree 20W', '10W Laser Module']) assert.ok(found(n), n);
+  for (const n of ['1/4" bit for laser-cut templates', 'lasercut jig bit', 'Laser-cut acrylic jig', 'Laser engraved sign bit']) assert.ok(!found(n), n);
+});
+
+test('power: a small S range keeps decimals, a large one whole numbers', () => {
+  assert.deepEqual([10, 40, 50, 90].map((p) => N.laser.sFor(p, { sMin: 0, sMax: 1 })), [0.1, 0.4, 0.5, 0.9]);
+  assert.equal(N.laser.sFor(0, { sMin: 0, sMax: 1 }), 0);
+  assert.equal(N.laser.sFor(33, { sMin: 0, sMax: 1000 }), 330);
+  assert.equal(N.laser.sFor(50, { sMin: 10, sMax: 1000 }), 505);
+});
+
+test('which head is selected: one spindle is the laser, unless grblHAL has the spindle offset plugin', () => {
+  const one = { spindles: [{ num: 0 }], offset: { available: false } };
+  assert.equal(N.laser.laserSelected(one, {}, {}), true);
+  const withOffset = { spindles: [{ num: 0 }], offset: { available: true, x: 0, y: 0, updateG92: false } };
+  assert.equal(N.laser.laserSelected(withOffset, {}, {}), null);
+  assert.equal(N.laser.laserSelected(withOffset, { laserMode: false }, {}), false);
 });

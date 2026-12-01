@@ -124,7 +124,7 @@ function gridFigure(op, reduced) {
   }
   a.move(20, NOZ, 0.4).wait(1.6);
   const f = finish(tl, reduced);
-  const marks = plan.map(([tag, id, fixed, text]) => f.mark(tag, id, { id: `ncl-how-${id}`, opacity: tag === 'text' || id[0] === 'h' || id[0] === 'p' || id[0] === 'e' ? 0 : 1, ...fixed }, text)).join('');
+  const marks = plan.map(([tag, id, fixed, text]) => f.mark(tag, id, { opacity: tag === 'text' || id[0] === 'h' || id[0] === 'p' || id[0] === 'e' ? 0 : 1, ...fixed }, text)).join('');
   return svgWrap(`${material()}${marks}${beamLayer(f, thinBeam + glow(TOP - NOZ))}${f.moving(laserBody)}`
     + CX.map((cx, i) => label(cx, BOT + 17, cols[i])).join('') + label(8, BOT + 17, op === 'through' ? 'passes' : 'power', 7, 'start'));
 }
@@ -146,9 +146,9 @@ function focusFigure(reduced) {
   a.wait(1.8);
   const f = finish(tl, reduced);
   const cone = `<polygon points="-5,0 5,0 0.6,${F} -0.6,${F} 5,${2 * F} -5,${2 * F}" fill="${BEAM}" opacity=".75"/>`;
-  return svgWrap(`${material()}${plan.map(([t, id, fx]) => f.mark(t, id, { id: `ncl-how-${id}`, ...fx })).join('')}${beamLayer(f, cone)}${f.moving(laserBody)}`
+  return svgWrap(`${material()}${plan.map(([t, id, fx]) => f.mark(t, id, { ...fx })).join('')}${beamLayer(f, cone)}${f.moving(laserBody)}`
     + xs.map((x, i) => label(x, BOT + 11, i ? `+${i} step` : 'Z0')).join('') + label(8, BOT + 11, 'height', 7, 'start')
-    + f.mark('text', 'best', { id: 'ncl-how-best', x: 150, y: BOT + 21, 'font-size': 7.5, 'text-anchor': 'middle', fill: 'var(--color-success, #2ecc71)', 'font-weight': 700, opacity: 0 }, 'thinnest: in focus'));
+    + f.mark('text', 'best', { x: 150, y: BOT + 21, 'font-size': 7.5, 'text-anchor': 'middle', fill: 'var(--color-success, #2ecc71)', 'font-weight': 700, opacity: 0 }, 'thinnest: in focus'));
 }
 
 // ---------- offset: burn a mark, crosshair onto it, then the spindle's tip onto it ----------
@@ -174,12 +174,12 @@ function offsetFigure(reduced) {
     + `<rect x="${-D - 7}" y="-26" width="14" height="14" rx="2.5" fill="var(--color-text-secondary)"/>`
     + `<rect x="${-D - 2.5}" y="-12" width="5" height="${gap + 4}" fill="${STEEL}"/>`
     + `<polygon points="${-D - 2.5},${gap - 8} ${-D + 2.5},${gap - 8} ${-D},${gap - 0.5}" fill="${STEEL}"/>`;
-  const step = (id, t) => f.mark('text', id, { id: `ncl-how-${id}`, x: 8, y: 11, 'font-size': 8.5, fill: 'var(--color-text-primary)', 'font-weight': 600, opacity: 0 }, t);
-  return svgWrap(`${material()}${f.mark('rect', 'mk', { id: 'ncl-how-mk', x: mark - 4, y: TOP, width: 8, height: 2.2, fill: BURN, opacity: 0 })}`
+  const step = (id, t) => f.mark('text', id, { x: 8, y: 11, 'font-size': 8.5, fill: 'var(--color-text-primary)', 'font-weight': 600, opacity: 0 }, t);
+  return svgWrap(`${material()}${f.mark('rect', 'mk', { x: mark - 4, y: TOP, width: 8, height: 2.2, fill: BURN, opacity: 0 })}`
     + `${beamLayer(f, thinBeam + glow(gap))}${f.moving(head)}`
     + step('s1', '1 · the laser burns a mark') + step('s2', '2 · the red crosshair onto the mark') + step('s3', '3 · the spindle’s tip onto the mark')
     + label(8, BOT + 11, 'spindle (left) and laser (right) on one head', 7, 'start')
-    + f.mark('text', 'dim', { id: 'ncl-how-dim', x: W - 8, y: BOT + 21, 'font-size': 7.5, 'text-anchor': 'end', fill: 'var(--color-accent)', 'font-weight': 700, opacity: 0 }, 'how far the head moved = the offset'));
+    + f.mark('text', 'dim', { x: W - 8, y: BOT + 21, 'font-size': 7.5, 'text-anchor': 'end', fill: 'var(--color-accent)', 'font-weight': 700, opacity: 0 }, 'how far the head moved = the offset'));
 }
 
 export const HOW_TEXT = {

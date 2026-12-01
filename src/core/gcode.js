@@ -61,12 +61,13 @@ export function gcode(job, opts = {}) {
   const b = job.bounds;
   note(`ncLaser - ${opts.name || 'artwork'}`);
   note(`${f3(b.w)} x ${f3(b.h)} mm at X${f3(b.x0)} Y${f3(b.y0)} (work coordinates)`);
-  note(`${laser.name ? `${laser.name}${laser.spindle ? ` on spindle ${laser.spindle}` : ''}: ` : ''}power S${range.sMin}-S${range.sMax} = 0-100%. Needs laser mode ($32=1).`);
+  note(`${laser.name ? `${laser.name}${laser.spindle ? ` on spindle ${laser.spindle}` : ''}: ` : ''}S0 = off, power 1-100% = S${range.sMin}-S${range.sMax}. Needs laser mode ($32=1).`);
   if (laser.spindle) note(`Select the ${laser.name || 'laser'} (spindle ${laser.spindle}) before running this.`);
   if (opts.zUp) {
     if (Number.isFinite(opts.focusZ)) throw new Error('the focus ladder starts where the head is: no focus move');
     note('Start with the laser at Z0 over the scrap. The first line burns there; each next one moves up by its step (relative moves), never down.');
   }
+  if (Number.isFinite(opts.focusZ)) note(`Focus: the laser goes to Z${f3(opts.focusZ)}, measured from work Z0 at the stock top with the laser (as the focus ladder).`);
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
   if (Number.isFinite(opts.focusZ)) out.push(`G0 Z${f3(opts.focusZ)} S0`);

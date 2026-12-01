@@ -103,7 +103,11 @@ export function powerRange(profile, spindle) {
 }
 export const sFor = (pct, { sMin = 0, sMax = 1000 } = {}) => {
   const p = Math.max(0, Math.min(100, pct));
-  return p <= 0 ? 0 : Math.round(sMin + (p / 100) * (sMax - sMin));
+  if (p <= 0) return 0;
+  const s = sMin + (p / 100) * (sMax - sMin);
+  // A small range ($30=1, 10...) keeps 3 decimals (grblHAL and FluidNC take
+  // them), else 40% of S0-1 would be S0 and 50% full power.
+  return sMax - sMin < 100 ? Math.round(s * 1000) / 1000 : Math.round(s);
 };
 
 // Saved presets (ncLaser's own, from Calibrate), the unreadable ones left out.
@@ -155,7 +159,10 @@ export function presetMaterials(presets, laserId, prefix = 'nl:', known = null) 
 // Pro's Laser Mode switch (settings.laserMode) selects the laser; else
 // grblHAL's spindle offset ($772=1) shows in G92.
 export function laserSelected(machine, ncs, ms) {
-  if (!machine || machine.spindles.length < 2) return true;
+  // One spindle is the laser, unless grblHAL has the spindle offset plugin
+  // (a second head the analysis missed, $511 unset): then ask as with two
+  if (!machine) return true;
+  if (machine.spindles.length < 2 && !machine.offset?.available) return true;
   if (ncs && typeof ncs.laserMode === 'boolean') return ncs.laserMode;
   const o = machine.offset;
   if (!o || !o.updateG92 || (!o.x && !o.y) || !ms) return null;
@@ -170,10 +177,12 @@ export function laserSelected(machine, ncs, ms) {
 
 // The lasers in ncSender's Tool Library (GET /api/tools): a tool typed
 // 'laser', or one of no cutting type (flat, or none: ncSender has no laser
-// type yet) with the word "laser" in its name or SKU, not "laser-cut" or
-// "laser engraved" (a bit for laser-cut templates is no laser).
+// type yet) with "laser" or "lasers" starting a word in its name or SKU
+// (LaserTree, Opt Lasers, Laser Engraver, Laser Cutting Module), not
+// "laser-cut", "lasercut" or "laser engraved" (a bit for laser-cut
+// templates is no laser).
 const NOT_LASER_TYPES = ['ball', 'v-bit', 'drill', 'surfacing', 'thread-mill', 'drag-knife', 'pen', 'chamfer', 'probe'];
-const laserWord = (s) => /\blaser\b(?![\s-]*(cut|engrav|etch|mark))/i.test(String(s || ''));
+const laserWord = (s) => /\blasers?(?![\s-]*(cut\b|cuts\b|engraved|graved|etched|marked))/i.test(String(s || ''));
 export function laserTools(tools) {
   return (Array.isArray(tools) ? tools : []).filter((t) => {
     if (!t) return false;

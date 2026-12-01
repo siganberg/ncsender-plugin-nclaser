@@ -90,20 +90,22 @@ export function mountApp(root, host) {
   // the Tool Library's lasers, and ncLaser's saved presets and focus height.
   async function readLaser() {
     const [settings, fw, own, tools] = await Promise.all([
-      api.get('/api/settings').catch(() => ({})),
+      api.get('/api/settings').catch(() => null),
       api.get('/api/firmware').catch(() => null),
       api.get('/api/plugins/com.ncsender.nclaser/settings').catch(() => null),
       api.get('/api/tools').catch(() => null),
     ]);
-    S.ncs = settings || {};
-    S.units = N.units.unitsFrom(S.ncs.unitsPreference);
-    S.machine = N.laser.analyzeMachine(fw);
+    // A failed read keeps what was read before (the units, the laser choice,
+    // the spindles); without any firmware read, loading is refused.
+    if (settings) { S.ncs = settings; S.units = N.units.unitsFrom(S.ncs.unitsPreference); }
+    S.fwOk = !!fw;
+    if (fw || !S.machine) S.machine = N.laser.analyzeMachine(fw);
     S.m.laserMode = S.machine.laserMode;
     S.m.travel = S.machine.travel;
     S.m.rapid = S.machine.rapid;
     if (own && typeof own === 'object') { S.own = own; S.presets = N.laser.readPresets(own.presets); S.ownRead = true; }
     // Which lasers there are: the Tool Library's
-    S.lasers = N.laser.resolveLasers(tools);
+    if (tools) S.lasers = N.laser.resolveLasers(tools);
     if (!S.lasers.some((l) => l.id === S.laserId)) S.laserId = S.lasers[0]?.id ?? null;
     S.m.maxS = range().sMax;
   }
@@ -784,7 +786,7 @@ export function mountApp(root, host) {
     return `<button class="ncl-back" type="button" data-act="wizard">${S.art ? 'Back to your artwork' : 'Back'}</button>
       <span class="ncl-foot-note">${esc(`${isFocus() ? `${o.lines} lines` : `${S.tbuilt.cells.length} cells`} · ${clock(S.tjob.stats.seconds)}`)}</span>
       <button class="ncl-back" type="button" data-act="save">${ICONS.save} Save .nc</button>
-      <button class="ncl-next" type="button" data-act="load" ${testBlocked() ? 'disabled' : ''}>${ICONS.load} Load the test</button>`;
+      <button class="ncl-next" type="button" data-act="load" ${testBlocked() || S.loading ? 'disabled' : ''}>${ICONS.load} Load the test</button>`;
   }
   // What the picked test does: a looping side view (still with reduced motion) and a line under it
   const reducedMotion = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } };
@@ -987,6 +989,7 @@ export function mountApp(root, host) {
     const c = S.t.confirm;
     let cmds = [];
     try { cmds = c.build(); } catch (e) { cmds = [`(${e.message})`]; }
+    c.shown = cmds.join('\n');
     return `<div class="ncl-confirm" role="dialog" aria-label="Confirm"><div>${esc(c.title)}</div><div class="ncl-row-sub">Sends:</div><pre>${esc(cmds.join('\n'))}</pre>
       <div class="ncl-start-row"><button class="ncl-btn" type="button" data-act="confirmsend">Send</button><button class="ncl-btn muted" type="button" data-act="confirmcancel">Cancel</button></div></div>`;
   }
@@ -1012,6 +1015,7 @@ export function mountApp(root, host) {
         if (g) throw new Error(`a G92 shift of X ${mm3(g.x)} Y ${mm3(g.y)} is active and would move X0 Y0: G92.1 clears it`);
       }
       const cmds = c.build();
+      if (c.shown != null && cmds.join('\n') !== c.shown) { render(); throw new Error('the numbers changed since this box was shown (the head moved?): check them and Send again'); }
       for (const cmd of cmds) await send(cmd);
       if (S.units === 'in' && cmds.some((x) => /^G21\b/.test(x))) await send('G20');
       S.t.confirm = null;
@@ -1031,12 +1035,13 @@ export function mountApp(root, host) {
     try {
       await readLaser(); await readMachine();
       if (!/idle/i.test(S.m.status)) throw new Error(`the machine is ${S.m.status || 'not idle'}`);
+      if (!S.fwOk) throw new Error('couldn’t read the controller’s settings to check the laser: try again');
       const why = offsetRefusal().mark;
       if (why) throw new Error(why);
       if (!S.m.mpos || !S.m.wpos) throw new Error('ncSender didn’t say where the laser is: connect it first');
       buildMark();
       const at = S.tbuilt.markAt, p = profile(), r = range();
-      const content = N.gcode(S.tjob, { name: 'offset mark, a 6 mm cross where the laser is', sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
+      const content = N.gcode(S.tjob, { name: `offset mark, a ${Math.round(S.t.ops.offset.size * 10) / 10} mm cross where the laser is`, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
         laser: { name: p?.name || '', spindle: spindle()?.num || 0 }, imperial: S.units === 'in', startAt: at });
       const res = await api.post('/api/gcode-files/load-temp', { filename: 'ncLaser offset mark.nc', content });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
@@ -1162,7 +1167,7 @@ export function mountApp(root, host) {
     try {
       await writeOwn((fresh) => {
         const focus = { ...(fresh.focus || {}) };
-        for (const k of Object.keys(focus)) if (!laserIds().includes(k)) delete focus[k]; // older ids
+        if (laserIds().length) for (const k of Object.keys(focus)) if (!laserIds().includes(k)) delete focus[k]; // older ids (not when the Tool Library wasn't read)
         if (z == null) delete focus[laserKey()]; else focus[laserKey()] = z;
         return { ...fresh, focus };
       });
@@ -1304,7 +1309,13 @@ export function mountApp(root, host) {
     if (d.top) { S.t.op = d.top; S.t.pick = null; S.t.save = null; S.t.confirm = null; return testChanged(); }
     if (d.torigin) { S.t.origin = d.torigin; return testChanged(); }
     if (d.delpreset) return deletePreset(d.delpreset);
-    if (d.laser) { S.laserId = d.laser; S.m.maxS = range().sMax; if (S.view === 'test') { buildTest(); render(); return; } if (!materials().some((m) => m.id === S.material)) S.material = N.MATERIALS[0].id; return changed(); }
+    if (d.laser) {
+      S.laserId = d.laser; S.m.maxS = range().sMax; remember();
+      // a cell picked for the other laser isn't this one's preset
+      if (S.view === 'test') { S.t.pick = null; S.t.save = null; buildTest(); render(); return; }
+      if (!materials().some((m) => m.id === S.material)) { S.material = N.MATERIALS[0].id; N.applyMaterial(S.layers, mat()); }
+      return changed();
+    }
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
@@ -1533,11 +1544,14 @@ export function mountApp(root, host) {
     });
   }
   async function loadProgram(btn) {
-    btn.disabled = true;
+    if (S.loading) return;
+    btn.disabled = true; S.loading = true;
     try {
       await readLaser(); await readMachine();
       if (S.view === 'test') buildTest(); else refreshJob();
       if (S.view === 'test' && isFocus() && !atZ0()) { render(); throw new Error(S.m.wpos ? 'put the laser at Z0 first: the ladder only moves up from there' : 'the laser’s Z isn’t known: connect ncSender, put the laser at Z0, then load'); }
+      if (!S.fwOk) throw new Error('couldn’t read the controller’s settings to check the laser: try again');
+      if (/run|hold|jog|home|door/i.test(S.m.status)) throw new Error(`the machine is ${S.m.status}`);
       const block = laserBlock();
       if (block) { render(); throw new Error(block); }
       if (offBed((S.view === 'test' ? S.tjob : S.job).reach)) { render(); throw new Error('the job runs off the bed'); }
@@ -1547,7 +1561,7 @@ export function mountApp(root, host) {
     } catch (e) {
       btn.disabled = false;
       flash(`Couldn’t load the program: ${e.message}`);
-    }
+    } finally { S.loading = false; }
   }
   async function saveProgram(btn) {
     btn.disabled = true;
