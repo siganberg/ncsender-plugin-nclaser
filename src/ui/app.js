@@ -104,6 +104,7 @@ export function mountApp(root, host) {
     S.m.laserMode = S.machine.laserMode;
     S.m.travel = S.machine.travel;
     S.m.rapid = S.machine.rapid; S.m.maxFeed = S.machine.maxFeed;
+    S.m.motion = { maxRate: S.machine.maxRate || null, accel: S.machine.accel || null };
     if (own && typeof own === 'object') { S.own = own; S.presets = N.laser.readPresets(own.presets); S.ownRead = true; }
     // Which lasers there are: the Tool Library's
     if (tools) S.lasers = N.laser.resolveLasers(tools);
@@ -186,7 +187,7 @@ export function mountApp(root, host) {
     S.loading = '';
     render();
   }
-  const pick = (o) => ({ mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan });
+  const pick = (o) => ({ mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
   // Built-in materials, then the presets saved from Calibrate for the picked laser
   const laserIds = () => (S.lasers || []).map((l) => l.id);
   const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
@@ -281,9 +282,17 @@ export function mountApp(root, host) {
 
   function refreshJob() {
     if (!S.art) { S.job = null; return; }
-    S.job = N.plan(S.art, S.layers, placement(), { rapid: S.m.rapid });
+    for (const L of S.layers) autoOverscan(L);
+    S.job = N.plan(S.art, S.layers, placement(), { rapid: S.m.rapid, maxFeed: S.m.maxFeed });
     S.gcode = '';
     remember();
+  }
+  // A fill's overscan, unless typed: long enough for the head to reach the
+  // layer's speed at its angle, from the machine's acceleration ($120/$121)
+  function autoOverscan(L) {
+    if (L.mode !== 'Fill' || L.overscanAuto === false) return;
+    const d = N.motion.autoOverscan(S.m.motion, S.m.maxFeed > 0 ? Math.min(L.speed, S.m.maxFeed) : L.speed, L.angle || 0);
+    if (d != null) L.overscan = d;
   }
   const artSize = () => { const b = N.bounds(S.art); return [b.w, b.h]; };
   // Size on the bed (after rotation)
@@ -506,6 +515,7 @@ export function mountApp(root, host) {
 
   // ---------- step 2 ----------
   function stepLayers() {
+    for (const L of S.layers) autoOverscan(L);
     const order = N.burnOrder(S.layers).concat(S.layers.filter((L) => L.mode === 'Off'));
     const focusL = S.layers.find((L) => L.id === S.focus);
     return `
@@ -547,6 +557,15 @@ export function mountApp(root, host) {
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${focusOn()}" aria-label="Go to the focus height first" data-act="focuson"></button></div>` : ''}
     </div>`;
   }
+  // Overscan: worked out from the machine (auto) until typed; Auto brings it back
+  const autoKnown = () => !!S.m.motion?.accel;
+  const overscanTail = (L) => !autoKnown() ? '' : L.overscanAuto === false
+    ? ` <button class="ncl-auto" type="button" data-autoos="${L.id}" title="Long enough to reach the speed, from the machine’s acceleration">Auto</button>`
+    : ' <span class="ncl-u ncl-os-auto">· auto</span>';
+  function overscanField(L, at) {
+    return numField('Overscan', U(), at('overscan'), plain(L.overscan), 'length', { step: lenStep(0.5, 0.05), min: 0 }).replace('</label>', `${overscanTail(L)}</label>`);
+  }
+  const overTop = (L) => S.m.maxFeed > 0 && L.mode !== 'Off' && L.speed > S.m.maxFeed;
   function layerCard(L) {
     const modes = L.closed ? ['Fill', 'Line', 'Off'] : ['Line', 'Off'];
     const role = L.mode === 'Fill' ? 'engrave the area' : L.mode === 'Off' ? 'skipped' : L.role === 'cut' ? 'cut through, inside shapes first' : 'follow the lines';
@@ -555,7 +574,7 @@ export function mountApp(root, host) {
       <div class="ncl-extra">
         ${numField('Line spacing', U(), at('interval'), plain(L.interval, S.units === 'in' ? 4 : 2), 'length', { step: lenStep(0.01, 0.001), min: lenStep(0.02, 0.001) })}
         ${numField('Angle', '°', at('angle'), L.angle, null, { step: 15, min: 0, max: 180 })}
-        ${numField('Overscan', U(), at('overscan'), plain(L.overscan), 'length', { step: lenStep(0.5, 0.05), min: 0 })}
+        ${overscanField(L, at)}
         <div class="ncl-field"><label>Both directions</label><div class="ncl-toggle-row"><button class="ncl-toggle" type="button" role="switch" aria-checked="${L.bidir}" aria-label="Both directions" data-bidir="${L.id}"></button></div></div>
       </div>` : '';
     return `
@@ -571,7 +590,7 @@ export function mountApp(root, host) {
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
           <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="1" value="${Math.round(L.power)}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
-        </div>${fill}`}
+        </div>${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
       </div>`;
   }
 
@@ -707,8 +726,27 @@ export function mountApp(root, host) {
   const testTitle = () => { const o = testOp(); return isFocus() ? `focus ladder, Z0 up to Z${zLabel(ladderZs().at(-1))} ${U()}, ${o.lines} lines` : isThrough() ? `cut-through test, ${o.power}%, passes ${Math.min(o.passFrom, o.passTo)} to ${Math.max(o.passFrom, o.passTo)} x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`
       : `material test, ${S.t.op}, ${o.cols} powers x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`; };
   const isThrough = () => S.t.op === 'through';
+  // Engrave and Score start at the fastest the machine gets to, and go down
+  // by half each row: the first good cell is the fastest setting that works.
+  // An engrave cell's lines get to the top speed both axes allow (with its
+  // overscan); a scored or cut cell's
+  // sides start and end stopped, so they top out at what the side's length
+  // allows. null when the machine's limits aren't known.
+  const AUTO_OPS = ['engrave', 'score'];
+  function autoTop() {
+    if (!AUTO_OPS.includes(S.t.op)) return null;
+    const v = S.t.op === 'engrave' ? S.m.maxFeed : N.motion.reachable(S.m.motion, S.t.cell);
+    if (!(v > 0)) return null;
+    const step = S.units === 'in' ? 25.4 * 10 : 100;
+    return Math.max(step, Math.floor(v / step) * step);
+  }
+  const autoSpeeds = () => AUTO_OPS.includes(S.t.op) && testOp().autoSpeed !== false && autoTop() != null;
   function testGrid() {
     const o = testOp();
+    if (autoSpeeds()) {
+      const sStep = S.units === 'in' ? 25.4 : 10, top = autoTop();
+      o.sTo = top; o.sFrom = Math.max(sStep, Math.round(top / 2 ** (Math.max(2, o.rows) - 1) / sStep) * sStep);
+    }
     const powers = isThrough() ? [o.power] : [...new Set(N.spread(Math.min(o.pFrom, o.pTo), Math.max(o.pFrom, o.pTo), o.cols, 1))];
     const lo = Math.min(o.passFrom, o.passTo), hi = Math.max(o.passFrom, o.passTo);
     const passesList = isThrough() ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i) : null;
@@ -730,11 +768,12 @@ export function mountApp(root, host) {
     if (isFocus()) return buildLadder();
     if (isOffset()) return buildMark();
     const o = testOp(), g = testGrid();
-    const built = N.materialTest({ op: S.t.op, ...g, cell: S.t.cell, gap: S.t.gap, interval: S.t.interval, passes: o.passes, speedText: speedLabel });
+    const built = N.materialTest({ op: S.t.op, ...g, cell: S.t.cell, gap: S.t.gap, interval: S.t.interval, passes: o.passes, speedText: speedLabel,
+      overscanFor: (v) => N.motion.autoOverscan(S.m.motion, v, 0) ?? Math.min(2, S.t.cell / 4) });
     if (!S.t.labels) { built.art = built.art.filter((s) => s.layer !== 'Labels'); built.layers = built.layers.filter((L) => L.id !== 'TL'); }
     const at = S.t.origin === 'laser' && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : [0, 0];
     S.tbuilt = { ...built, ...g };
-    S.tjob = N.plan(built.art, built.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid });
+    S.tjob = N.plan(built.art, built.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid, maxFeed: S.m.maxFeed });
     return S.tjob;
   }
   function buildLadder() {
@@ -753,7 +792,12 @@ export function mountApp(root, host) {
     const len = (x) => N.units.toMm(x, S.units);
     if (k === 'pFrom' || k === 'pTo') o[k] = Math.max(1, Math.min(100, Math.round(v)));
     if (k === 'cols' || k === 'rows') o[k] = Math.max(2, Math.min(10, Math.round(v)));
-    if (k === 'sFrom' || k === 'sTo') o[k] = Math.max(1, speedIn(v));
+    if (k === 'sFrom' || k === 'sTo') {
+      const wasAuto = autoSpeeds();
+      o[k] = Math.max(1, speedIn(v)); o.autoSpeed = false;
+      // the line under the speeds changes: draw the page again
+      if (wasAuto) { S.t.pick = null; S.t.save = null; return testChanged(); }
+    }
     if (k === 'passes') { o.passes = Math.max(1, Math.min(20, Math.round(v))); if (S.t.save) { S.t.save.passes = o.passes; rememberTest(); return redrawTest(true); } }
     if (k === 'cell') S.t.cell = Math.max(3, Math.min(50, len(v)));
     if (k === 'gap') S.t.gap = Math.max(N.minGap(S.t.op), Math.min(20, len(v)));
@@ -894,6 +938,8 @@ export function mountApp(root, host) {
             ${numField('Speed to', speedUnit(), at('sTo'), speedOut(o.sTo), 'feed', { step: S.units === 'in' ? 10 : 250, min: 1 })}
             ${numField('Rows', '', at('rows'), o.rows, null, { step: 1, min: 2, max: 10, integer: true })}
           </div>
+          ${autoSpeeds() ? `<div class="ncl-row-sub" title="From $110/$111${op === 'score' ? ' and $120/$121, on a cell side' : ''}">Fastest first (your machine’s limits), half each row.</div>`
+            : AUTO_OPS.includes(op) && autoTop() != null && (o.round || 1) === 1 ? `<div class="ncl-row"><div class="ncl-row-sub">Speeds as typed.</div><button class="ncl-btn muted ncl-btn-sm" type="button" data-act="autospeed">Fastest first</button></div>` : ''}
         </div>
         <div class="ncl-card">
           <div class="ncl-label">Cells</div>
@@ -910,7 +956,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-grow">
         <div class="ncl-card ncl-viewcard ncl-test-view">${howCard(op, 'view')}<div class="ncl-view"><svg data-test></svg>
           <div class="ncl-ov tl"><span class="ncl-tag" data-test-summary>${testSummary()}</span></div>
-          <div class="ncl-ov bl"><span class="ncl-tag">${op === 'focus' ? `Each line at its Z (${U()}), lowest at the front · Tap the thinnest line` : op === 'through' ? `Rows: speed in ${speedUnit()} · Columns: passes · Tap the first cell that cut through` : `Rows: speed in ${speedUnit()} · Columns: power · Tap a cell to save it`}</span></div>
+          <div class="ncl-ov bl"><span class="ncl-tag">${op === 'focus' ? `Each line at its Z (${U()}), lowest at the front · Tap the thinnest line` : op === 'through' ? `Rows: speed in ${speedUnit()} · Columns: passes · Tap the quickest cell that cut through` : `Rows: speed in ${speedUnit()} · Columns: power · Tap the fastest good cell`}</span></div>
         </div></div>
         <div class="ncl-pair">${saveCard()}${laserCard()}</div>
         <div data-test-checks>${testChecks()}</div>
@@ -1213,13 +1259,13 @@ export function mountApp(root, host) {
   const presetOp = () => (S.t.op === 'through' ? 'cut' : S.t.op);
   // Refine: the next round, a finer grid around the picked cell (the first
   // round's settings kept, to go back to)
-  const GRID_KEYS = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows', 'power', 'passFrom', 'passTo'];
+  const GRID_KEYS = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows', 'power', 'passFrom', 'passTo', 'autoSpeed'];
   function refineTest() {
     const o = testOp(), g = S.tbuilt, pk = S.t.pick;
     const cell = pk && g?.cells.find((c) => c.r === pk.r && c.c === pk.c);
     if (!cell || isFocus()) return;
     if (!o.coarse) o.coarse = Object.fromEntries(GRID_KEYS.filter((k) => o[k] != null).map((k) => [k, o[k]]));
-    Object.assign(o, N.refineGrid(S.t.op, o, g, cell, S.m.maxFeed), { round: (o.round || 1) + 1 });
+    Object.assign(o, N.refineGrid(S.t.op, o, g, cell, S.m.maxFeed), { round: (o.round || 1) + 1, autoSpeed: false });
     // whole speeds in the units shown (10 mm/min, 1 in/min)
     const sStep = S.units === 'in' ? 25.4 : 10;
     o.sFrom = Math.max(sStep, Math.floor(o.sFrom / sStep) * sStep); o.sTo = Math.max(o.sFrom, Math.ceil(o.sTo / sStep) * sStep);
@@ -1230,7 +1276,7 @@ export function mountApp(root, host) {
   }
   function coarseTest() {
     const o = testOp();
-    if (o.coarse) Object.assign(o, o.coarse);
+    if (o.coarse) Object.assign(o, { autoSpeed: undefined }, o.coarse);
     delete o.coarse; o.round = 1;
     S.t.pick = null; S.t.save = null;
     testChanged();
@@ -1427,6 +1473,7 @@ export function mountApp(root, host) {
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
+    if (d.autoos) { const L = layerById(d.autoos); L.overscanAuto = true; autoOverscan(L); return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
     if (d.anchor) { const b = S.job?.bounds; S.place.anchor = +d.anchor; if (S.place.origin === 'bed' && b) [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); return changed(); }
     if (d.rate) { sim.rate = +d.rate; root.querySelectorAll('[data-rate]').forEach((x) => x.classList.toggle('sel', x === t)); return; }
@@ -1449,6 +1496,7 @@ export function mountApp(root, host) {
       case 'howplay': t.innerHTML = howFigure(t.dataset.op, reducedMotion(), `ncl-how-clip-${t.dataset.where}`); return;
       case 'savepreset': return savePreset(t);
       case 'refine': return refineTest();
+      case 'autospeed': testOp().autoSpeed = true; S.t.pick = null; S.t.save = null; return testChanged();
       case 'coarse': return coarseTest();
       case 'loadmark': return loadMark(t);
       case 'crossonmark': return onMark('cross');
@@ -1513,7 +1561,16 @@ export function mountApp(root, host) {
       if (t.dataset.k === 'passes') L.passes = Math.max(1, Math.min(20, Math.round(v)));
       if (t.dataset.k === 'interval') L.interval = Math.max(0.02, N.units.toMm(v, S.units));
       if (t.dataset.k === 'angle') L.angle = ((v % 180) + 180) % 180;
-      if (t.dataset.k === 'overscan') L.overscan = Math.max(0, N.units.toMm(v, S.units));
+      if (t.dataset.k === 'overscan') {
+        L.overscan = Math.max(0, N.units.toMm(v, S.units)); L.overscanAuto = false;
+        const lab = t.closest('.ncl-field')?.querySelector('label');
+        if (lab) lab.innerHTML = `Overscan <span class="ncl-u">${U()}</span>${overscanTail(L)}`;
+      }
+      if (t.dataset.k === 'speed' || t.dataset.k === 'angle') {
+        autoOverscan(L);
+        const os = root.querySelector(`input[data-layer="${L.id}"][data-k="overscan"]`);
+        if (os && os !== t) os.value = plain(L.overscan);
+      }
       t.value = { speed: () => speedOut(L.speed), power: () => L.power, passes: () => L.passes, angle: () => L.angle,
         interval: () => plain(L.interval, S.units === 'in' ? 4 : 2), overscan: () => plain(L.overscan) }[t.dataset.k]();
       return redraw();

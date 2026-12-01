@@ -109,7 +109,9 @@ export function orderPaths(shapes, from = [0, 0]) {
 }
 
 // The whole job. art: shapes as imported; layers: from buildLayers (+ user edits)
-export function plan(art, layers, placement, { rapid = 5000 } = {}) {
+// maxFeed: the machine's top speed (mm/min): a layer set faster runs at it,
+// so the program and the time say what the machine will do.
+export function plan(art, layers, placement, { rapid = 5000, maxFeed = null } = {}) {
   const m = placementMatrix(art, placement);
   const placed = transformShapes(art, m);
   const byColor = new Map();
@@ -119,7 +121,7 @@ export function plan(art, layers, placement, { rapid = 5000 } = {}) {
   for (const L of burnOrder(layers)) {
     const shapes = byColor.get(L.color) || [];
     const moves = [];
-    const p = Math.max(0, Math.min(100, L.power)) / 100, f = Math.max(1, L.speed);
+    const p = Math.max(0, Math.min(100, L.power)) / 100, f = Math.max(1, maxFeed > 0 ? Math.min(L.speed, maxFeed) : L.speed);
     const go = (q) => { moves.push({ x: q[0], y: q[1], r: true }); pos = q; };
     const feed = (q, pw) => { moves.push({ x: q[0], y: q[1], f, p: pw }); pos = q; };
     if (L.mode === 'Fill') {

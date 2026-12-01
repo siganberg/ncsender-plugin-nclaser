@@ -146,3 +146,27 @@ test('colours: every material and common layer colour reaches WCAG AA for graphi
     }
   }
 });
+
+test('motion: top speed and acceleration along a direction, ramps, overscan, short lines', () => {
+  const m = { maxRate: [10000, 8000], accel: [700, 500] };
+  assert.equal(N.motion.topSpeed(m, 0), 10000);
+  assert.equal(N.motion.topSpeed(m, 90), 8000);
+  assert.ok(Math.abs(N.motion.topSpeed(m, 45) - 8000 * Math.SQRT2) < 1e-6, 'a diagonal: Y runs out first');
+  assert.ok(Math.abs(N.motion.rampLength(6000, 700) - 100 * 100 / 1400) < 1e-9);
+  // 6000 mm/min at 700 mm/s^2: 7.14 mm, +20%, up to 0.5 mm: 9
+  assert.equal(N.motion.autoOverscan(m, 6000, 0), 9);
+  // capped at the axis's top speed first
+  assert.equal(N.motion.autoOverscan(m, 20000, 0), N.motion.autoOverscan(m, 10000, 0));
+  assert.equal(N.motion.autoOverscan({ maxRate: null, accel: null }, 6000, 0), null);
+  // a 10 mm side, stop to stop, at the lower 500 mm/s^2: sqrt(5000) mm/s
+  assert.ok(Math.abs(N.motion.reachable(m, 10) - Math.sqrt(5000) * 60) < 1e-6);
+  assert.equal(N.motion.reachable({ maxRate: [3000, 3000], accel: [5000, 5000] }, 50), 3000);
+});
+
+test('plan: a layer faster than the machine runs at its top speed', () => {
+  const art = [{ pts: [[0, 0], [10, 0], [10, 10], [0, 0]], closed: true, color: '#000000' }];
+  const layers = [{ id: 'a', color: '#000000', mode: 'Line', role: 'score', speed: 12000, power: 10, passes: 1 }];
+  const j = N.plan(art, layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: 0, ay: 0 }, { rapid: 5000, maxFeed: 8000 });
+  const fs = j.layers[0].moves.filter((m) => !m.r).map((m) => m.f);
+  assert.ok(fs.length && fs.every((f) => f === 8000), JSON.stringify(fs));
+});

@@ -74,6 +74,9 @@ export function analyzeMachine(fw) {
     travel: value(S, '130') > 0 && value(S, '131') > 0 ? [value(S, '130'), value(S, '131')] : null,
     rapid: Math.min(value(S, '110') || 5000, value(S, '111') || 5000),
     // the fastest X and Y can both move (null when the firmware doesn't say)
+    // per axis, for motion.js (null when the firmware doesn't say)
+    maxRate: value(S, '110') > 0 && value(S, '111') > 0 ? [value(S, '110'), value(S, '111')] : null,
+    accel: value(S, '120') > 0 && value(S, '121') > 0 ? [value(S, '120'), value(S, '121')] : null,
     maxFeed: value(S, '110') > 0 && value(S, '111') > 0 ? Math.min(value(S, '110'), value(S, '111')) : null,
     homing: homingSpace(S),
   };

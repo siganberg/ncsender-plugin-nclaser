@@ -100,7 +100,7 @@ export function materialTest(p) {
         id: `T${r}-${c}`, color, show: color, name, role, test: true,
         mode: p.op === 'engrave' ? 'Fill' : 'Line', shapes: 1, closed: 1,
         speed, power, passes,
-        interval: p.interval || 0.1, angle: 0, bidir: true, overscan: Math.min(2, cell / 4),
+        interval: p.interval || 0.1, angle: 0, bidir: true, overscan: p.overscanFor ? p.overscanFor(speed) : Math.min(2, cell / 4),
       });
     });
   });
