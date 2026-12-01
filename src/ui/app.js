@@ -479,9 +479,12 @@ export function mountApp(root, host) {
         // a dark casing under each line, so any layer colour reads on light
         // material (grey on plywood) as well as on the dark bed
         const op = dim ? (material ? 0.5 : 0.3) : L.mode === 'Off' ? 0.5 : 1, dash = L.mode === 'Off' ? `stroke-dasharray="${sw * 4} ${sw * 4}"` : '';
-        const w = (L.mode === 'Off' ? 0.7 : 1.5) * sw, cls = animate ? 'pathLength="1" class="ncl-draw"' : '';
-        html += `<polyline points="${pts}" fill="none" stroke="${halo}" stroke-width="${w * 2.2}" stroke-linecap="round" stroke-linejoin="round" ${cls} ${delay} opacity="${op}" ${dash}/>`;
-        html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${cls} ${delay} opacity="${op}" ${dash}/>`;
+        // widths in screen pixels, whatever the artwork's size: a laser's real
+        // kerf (~0.1 mm) would be a hairline; on material the lines are bolder
+        const w = L.mode === 'Off' ? 1.4 : material ? 2.6 : 1.8, cls = animate ? 'pathLength="1" class="ncl-draw"' : '';
+        const px = 'vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"';
+        html += `<polyline points="${pts}" fill="none" stroke="${halo}" stroke-width="${w * 2.2}" ${px} ${cls} ${delay} opacity="${op}" ${dash}/>`;
+        html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" ${px} ${cls} ${delay} opacity="${op}" ${dash}/>`;
       }
     }
     el.innerHTML = html;
