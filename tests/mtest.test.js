@@ -160,3 +160,28 @@ test('cut-through: one power, passes across, each cell cut its own number of tim
   const g = N.gcode(job, { sMax: 1000 });
   assert.ok(/S900\b/.test(g));
 });
+
+test('spreadRatio: speeds in equal ratios, rounded to the step', () => {
+  assert.deepEqual(N.spreadRatio(1000, 8000, 4, 10), [1000, 2000, 4000, 8000]);
+  assert.deepEqual(N.spreadRatio(500, 500, 1, 10), [500]);
+});
+
+test('refineGrid: a finer grid around the picked cell, inside the limits', () => {
+  const d = N.TEST_DEFAULTS.engrave;
+  const g = { powers: [10, 30, 50, 70, 90], speeds: [1000, 2000, 4000, 8000] };
+  const r = N.refineGrid('engrave', d, g, { power: 50, speed: 4000, passes: 1 });
+  assert.deepEqual([r.pFrom, r.pTo, r.cols, r.rows], [30, 70, 5, 4]);
+  assert.ok(Math.abs(r.sFrom - 2000) < 1e-6 && Math.abs(r.sTo - 8000) < 1e-6);
+  assert.equal(d.pFrom, 10, 'the old settings are not changed');
+  // at the top end the range shifts down, not cut short
+  const t = N.refineGrid('engrave', d, g, { power: 90, speed: 8000, passes: 1 }, 6000);
+  assert.deepEqual([t.pFrom, t.pTo], [60, 100]);
+  assert.ok(t.sTo <= 6000 && t.sFrom < t.sTo);
+  // rounds keep getting finer, down to 1% a column
+  let o = d, p = 50;
+  for (let i = 0; i < 6; i++) { const pw = N.spread(o.pFrom, o.pTo, o.cols); o = N.refineGrid('engrave', o, { powers: pw, speeds: [1000, 2000] }, { power: p, speed: 1500, passes: 1 }); }
+  assert.deepEqual([o.pFrom, o.pTo], [48, 52]);
+  // a cut-through test: passes one either side, never below 1
+  const th = N.refineGrid('through', N.TEST_DEFAULTS.through, { powers: [100], speeds: [100, 200, 400, 800], passesList: [1, 2, 3, 4] }, { power: 100, speed: 200, passes: 1 });
+  assert.deepEqual([th.passFrom, th.passTo, th.power], [1, 3, 100]);
+});

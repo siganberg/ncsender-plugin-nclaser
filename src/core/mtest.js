@@ -11,12 +11,14 @@ import { bounds } from './geom.js';
 
 export const TEST_OPS = ['engrave', 'score', 'cut', 'through'];
 // Where each test starts: power in %, speed in mm/min, and its cell look.
+// The first round is coarse on purpose: wide ranges in big steps, so any
+// laser finds a good cell somewhere; Refine then narrows around it.
 export const TEST_DEFAULTS = {
-  engrave: { pFrom: 10, pTo: 50, cols: 5, sFrom: 2000, sTo: 6000, rows: 4, passes: 1 },
-  score: { pFrom: 5, pTo: 30, cols: 6, sFrom: 1000, sTo: 4000, rows: 4, passes: 1 },
-  cut: { pFrom: 60, pTo: 100, cols: 5, sFrom: 200, sTo: 800, rows: 4, passes: 1 },
+  engrave: { pFrom: 10, pTo: 90, cols: 5, sFrom: 1000, sTo: 8000, rows: 4, passes: 1 },
+  score: { pFrom: 5, pTo: 45, cols: 5, sFrom: 500, sTo: 4000, rows: 4, passes: 1 },
+  cut: { pFrom: 40, pTo: 100, cols: 4, sFrom: 100, sTo: 800, rows: 4, passes: 1 },
   // cut-through: one power, passes across
-  through: { power: 90, passFrom: 1, passTo: 4, sFrom: 200, sTo: 800, rows: 4 },
+  through: { power: 100, passFrom: 1, passTo: 4, sFrom: 100, sTo: 800, rows: 4 },
   // the focus ladder: from Z0 up by zStep, lines of `length`
   focus: { zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40 },
 };
@@ -25,6 +27,45 @@ export const TEST_DEFAULTS = {
 export function spread(a, b, n, step = 1) {
   n = Math.max(1, Math.floor(n));
   return Array.from({ length: n }, (_, i) => Math.round((n === 1 ? a : a + ((b - a) * i) / (n - 1)) / step) * step);
+}
+
+// n values from a to b in equal ratios, rounded to `step`: the burn per
+// length goes with 1/speed, so speed rows in equal ratios are equal steps of
+// burn, where even steps crowd the slow end
+export function spreadRatio(a, b, n, step = 1) {
+  n = Math.max(1, Math.floor(n));
+  if (!(a > 0) || !(b > 0)) return spread(a, b, n, step);
+  return Array.from({ length: n }, (_, i) => Math.round((n === 1 ? a : a * (b / a) ** (i / (n - 1))) / step) * step);
+}
+
+// The next round of a grid test, around the picked cell: power one column
+// step either side, speed one row ratio either side (passes one either side
+// for a cut-through test), with as many rows and columns as before, so each
+// round is about (columns - 1) / 2 times finer. o: the test's settings;
+// grid: { powers, speeds, passesList } as burned; cell: { power, speed,
+// passes }; maxFeed: the machine's top speed or null. Returns the new
+// settings (o is not changed).
+export function refineGrid(op, o, grid, cell, maxFeed = null) {
+  const n = { ...o };
+  const sp = [...grid.speeds].sort((x, y) => x - y);
+  const ratio = sp.length > 1 ? Math.max(1.1, (sp[sp.length - 1] / sp[0]) ** (1 / (sp.length - 1))) : 1.5;
+  let lo = cell.speed / ratio, hi = cell.speed * ratio;
+  if (maxFeed > 0 && hi > maxFeed) { hi = maxFeed; lo = Math.min(lo, maxFeed / (ratio * ratio)); }
+  n.sFrom = lo; n.sTo = hi;
+  if (op === 'through') {
+    n.passFrom = Math.max(1, cell.passes - 1);
+    n.passTo = n.passFrom + 2;
+  } else {
+    const pw = [...grid.powers].sort((x, y) => x - y);
+    const dp = pw.length > 1 ? (pw[pw.length - 1] - pw[0]) / (pw.length - 1) : 10;
+    // at least a 1% step per column, and inside 1-100 (shifted, not cut, at an end)
+    const half = Math.max(dp, (o.cols - 1) / 2);
+    let a = cell.power - half, b = cell.power + half;
+    if (b > 100) { a -= b - 100; b = 100; }
+    if (a < 1) { b += 1 - a; a = 1; }
+    n.pFrom = Math.max(1, Math.round(a)); n.pTo = Math.min(100, Math.round(b));
+  }
+  return n;
 }
 
 const square = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]];

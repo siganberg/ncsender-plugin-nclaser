@@ -73,6 +73,8 @@ export function analyzeMachine(fw) {
     offset: { available: !!S['770'], x: value(S, '770') || 0, y: value(S, '771') || 0, updateG92: value(S, '772') === 1 },
     travel: value(S, '130') > 0 && value(S, '131') > 0 ? [value(S, '130'), value(S, '131')] : null,
     rapid: Math.min(value(S, '110') || 5000, value(S, '111') || 5000),
+    // the fastest X and Y can both move (null when the firmware doesn't say)
+    maxFeed: value(S, '110') > 0 && value(S, '111') > 0 ? Math.min(value(S, '110'), value(S, '111')) : null,
     homing: homingSpace(S),
   };
 }

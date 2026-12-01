@@ -103,7 +103,7 @@ export function mountApp(root, host) {
     if (fw || !S.machine) S.machine = N.laser.analyzeMachine(fw);
     S.m.laserMode = S.machine.laserMode;
     S.m.travel = S.machine.travel;
-    S.m.rapid = S.machine.rapid;
+    S.m.rapid = S.machine.rapid; S.m.maxFeed = S.machine.maxFeed;
     if (own && typeof own === 'object') { S.own = own; S.presets = N.laser.readPresets(own.presets); S.ownRead = true; }
     // Which lasers there are: the Tool Library's
     if (tools) S.lasers = N.laser.resolveLasers(tools);
@@ -511,9 +511,11 @@ export function mountApp(root, host) {
     return `
       <div class="ncl-col ncl-grow">
         <div class="ncl-card">
-          <div class="ncl-row"><div class="ncl-label">Material</div><span class="ncl-row-sub">Sets speed, power and passes for every layer</span></div>
+          <div class="ncl-row"><div><div class="ncl-label">Material</div><div class="ncl-row-sub">Sets speed, power and passes for every layer</div></div>
+            <button class="ncl-btn muted ncl-btn-sm" type="button" data-act="test">${ICONS.grid}<span>Calibrate</span></button></div>
+          ${ownMaterials().length ? `<div class="ncl-row-sub">Your presets${whichLaser()}, from Calibrate</div>${materialButtons(ownMaterials(), 'fit')}
+            <div class="ncl-row-sub">Starting points</div>` : '<div class="ncl-row-sub">Starting points only: Calibrate finds the settings for your laser.</div>'}
           ${materialButtons(N.MATERIALS)}
-          ${ownMaterials().length ? `<div class="ncl-row"><div class="ncl-label">Your presets${whichLaser()}</div><span class="ncl-row-sub">From Calibrate</span></div>${materialButtons(ownMaterials(), 'fit')}` : ''}
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
       </div>
@@ -713,11 +715,14 @@ export function mountApp(root, host) {
     const sStep = S.units === 'in' ? 25.4 : 10;
     // never a speed of 0, and no column or row repeated (1-3% over 10 columns)
     const uniq = (v) => [...new Set(v)];
-    const speeds = uniq(N.spread(Math.min(o.sFrom, o.sTo), Math.max(o.sFrom, o.sTo), o.rows, sStep).map((v) => Math.max(sStep, v)));
+    // speeds in equal ratios, never past the machine's top speed
+    const top = S.m.maxFeed > 0 ? S.m.maxFeed : Infinity;
+    const sHi = Math.min(Math.max(o.sFrom, o.sTo), top), sLo = Math.min(Math.min(o.sFrom, o.sTo), sHi);
+    const speeds = uniq(N.spreadRatio(sLo, sHi, o.rows, sStep).map((v) => Math.max(sStep, Math.min(v, Math.floor(top / sStep) * sStep))));
     const mid = (v) => v[Math.floor((v.length - 1) / 2)];
     // Labels are scored: in a cut test at the lowest power, no more than 20%, and the fastest speed
     const cut = S.t.op === 'cut' || isThrough();
-    return { powers, speeds, passesList, labelPower: cut ? Math.min(20, powers[0]) : mid(powers), labelSpeed: cut ? speeds[speeds.length - 1] : mid(speeds) };
+    return { powers, speeds, passesList, capped: Math.max(o.sFrom, o.sTo) > top, labelPower: cut ? Math.min(20, powers[0]) : mid(powers), labelSpeed: cut ? speeds[speeds.length - 1] : mid(speeds) };
   }
   // The test as artwork, layers and a planned job, its front-left corner on
   // the laser's spot or work zero
@@ -824,8 +829,9 @@ export function mountApp(root, host) {
   const testSummary = () => {
     const j = S.tjob, b = j.bounds, g = S.tbuilt;
     if (isFocus()) return `${g.zs.length} lines · Z0 up to Z${zLabel(g.zs.at(-1))} ${U()} · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
-    if (isThrough()) return `${g.passesList.length} passes × ${g.speeds.length} speeds at ${g.powers[0]}% · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
-    return `${g.powers.length} powers × ${g.speeds.length} speeds · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
+    const round = (testOp().round || 1) > 1 ? `Round ${testOp().round} · ` : '';
+    if (isThrough()) return `${round}${g.passesList.length} passes × ${g.speeds.length} speeds at ${g.powers[0]}% · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
+    return `${round}${g.powers.length} powers × ${g.speeds.length} speeds · ${n(b.w)} × ${n(b.h)} ${U()} · about ${clock(j.stats.seconds)}`;
   };
   function testChecks() {
     const j = S.tjob, block = laserBlock();
@@ -834,6 +840,7 @@ export function mountApp(root, host) {
     else if (laserUnknown()) parts.push(hint('bad', ICONS.warn, `Make sure the laser${spindle()?.num ? ` (spindle ${spindle().num})` : ''} is selected before you run this: with the spindle selected, M4 would start it.`));
     if (S.m.laserMode === false) parts.push(hint('bad', ICONS.warn, 'Laser mode is off ($32=0): turn it on before running.'));
     if (offBed(j.reach)) parts.push(hint('bad', ICONS.warn, `The test runs past the bed from ${S.t.origin === 'laser' ? 'the laser’s spot' : 'work zero'}: move it in, or make the cells smaller.`));
+    if (!isFocus() && S.tbuilt?.capped) parts.push(hint('', ICONS.info, `Speeds stop at ${speedLabel(S.m.maxFeed)} ${speedUnit()}, the machine’s top speed ($110/$111).`));
     if (S.t.origin === 'laser' && !S.m.wpos) parts.push(hint('', ICONS.info, 'Starts on the laser’s spot once ncSender is connected; until then at work zero.'));
     if (isFocus() && !S.m.wpos) parts.push(hint('bad', ICONS.warn, 'The laser’s Z isn’t known: connect ncSender and put the laser at Z0. The ladder burns its first line where the head is.'));
     if (isFocus() && S.m.wpos && !atZ0()) parts.push(hint('bad', ICONS.warn, `Put the laser at Z0 first (it’s at Z ${n(S.m.wpos[2], S.units === 'in' ? 3 : 2)} ${U()}): the first line burns where it is, and the ladder only moves up from there.`));
@@ -873,7 +880,7 @@ export function mountApp(root, host) {
         </div>
         <div class="ncl-card ncl-wide ncl-how-row">${howCard(op)}</div>
         ${op === 'focus' ? ladderCards() : `<div class="ncl-card ncl-wide">
-          <div class="ncl-label">Grid</div>
+          <div class="ncl-row"><div class="ncl-label">Grid${(o.round || 1) > 1 ? ` · round ${o.round}` : ''}</div>${(o.round || 1) > 1 && o.coarse ? '<button class="ncl-btn muted ncl-btn-sm" type="button" data-act="coarse">Back to the first grid</button>' : ''}</div>
           <div class="ncl-trio">
             ${op === 'through' ? `${numField('Power', '%', at('tPower'), o.power, null, { step: 5, min: 1, max: 100 })}
             ${numField('Passes from', '', at('passFrom'), o.passFrom, null, { step: 1, min: 1, max: 20, integer: true })}
@@ -1204,6 +1211,30 @@ export function mountApp(root, host) {
     </div>`;
   }
   const presetOp = () => (S.t.op === 'through' ? 'cut' : S.t.op);
+  // Refine: the next round, a finer grid around the picked cell (the first
+  // round's settings kept, to go back to)
+  const GRID_KEYS = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows', 'power', 'passFrom', 'passTo'];
+  function refineTest() {
+    const o = testOp(), g = S.tbuilt, pk = S.t.pick;
+    const cell = pk && g?.cells.find((c) => c.r === pk.r && c.c === pk.c);
+    if (!cell || isFocus()) return;
+    if (!o.coarse) o.coarse = Object.fromEntries(GRID_KEYS.filter((k) => o[k] != null).map((k) => [k, o[k]]));
+    Object.assign(o, N.refineGrid(S.t.op, o, g, cell, S.m.maxFeed), { round: (o.round || 1) + 1 });
+    // whole speeds in the units shown (10 mm/min, 1 in/min)
+    const sStep = S.units === 'in' ? 25.4 : 10;
+    o.sFrom = Math.max(sStep, Math.floor(o.sFrom / sStep) * sStep); o.sTo = Math.max(o.sFrom, Math.ceil(o.sTo / sStep) * sStep);
+    if (S.m.maxFeed > 0) o.sTo = Math.min(o.sTo, S.m.maxFeed);
+    S.t.pick = null; S.t.save = null;
+    testChanged();
+    flash(`Round ${o.round}: a finer grid around ${isThrough() ? `${cell.passes} pass${cell.passes > 1 ? 'es' : ''}` : `${cell.power}%`} at ${speedLabel(cell.speed)} ${speedUnit()}. Burn it on fresh scrap and pick again.`);
+  }
+  function coarseTest() {
+    const o = testOp();
+    if (o.coarse) Object.assign(o, o.coarse);
+    delete o.coarse; o.round = 1;
+    S.t.pick = null; S.t.save = null;
+    testChanged();
+  }
   function saveCard() {
     if (isFocus()) return focusCard();
     const sv = S.t.save, mine = S.presets.map((p, i) => ({ p, i })).filter(({ p }) => N.laser.presetFor(p, S.laserId, laserIds()));
@@ -1215,8 +1246,9 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), 'data-save="speed"', speedOut(sv.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: 1 })}
           ${numField('Passes', '', 'data-save="passes"', sv.passes, null, { step: 1, min: 1, max: 20, integer: true })}
         </div>
-        <button class="ncl-btn" type="button" data-act="savepreset">Save as ${esc(S.t.material || 'this material')} · ${esc(presetOp())}</button>`
-        : '<div class="ncl-row-sub">After the burn, tap the cell that looks best: its power and speed come here, to save for this material. Saved presets show on the Layers step.</div>'}
+        <div class="ncl-btn-row"><button class="ncl-btn" type="button" data-act="savepreset">Save as ${esc(S.t.material || 'this material')} · ${esc(presetOp())}</button>
+          <button class="ncl-btn muted" type="button" data-act="refine" title="A finer grid around this cell, to burn next">Refine around it</button></div>`
+        : '<div class="ncl-row-sub">After the burn, tap the cell that looks best: save it for this material, or refine around it with a finer grid. Saved presets show on the Layers step.</div>'}
       ${list}
     </div>`;
   }
@@ -1416,6 +1448,8 @@ export function mountApp(root, host) {
       case 'tlabels': S.t.labels = !S.t.labels; return testChanged();
       case 'howplay': t.innerHTML = howFigure(t.dataset.op, reducedMotion(), `ncl-how-clip-${t.dataset.where}`); return;
       case 'savepreset': return savePreset(t);
+      case 'refine': return refineTest();
+      case 'coarse': return coarseTest();
       case 'loadmark': return loadMark(t);
       case 'crossonmark': return onMark('cross');
       case 'tiponmark': return onMark('tip');
