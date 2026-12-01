@@ -9,4 +9,6 @@ export * from './mtest.js';
 export * as offset from './offset.js';
 export { textStrokes, textWidth } from './strokefont.js';
 export * as units from './units.js';
+export * as color from './color.js';
+export * as air from './air.js';
 export { readPdf } from './pdf.js';

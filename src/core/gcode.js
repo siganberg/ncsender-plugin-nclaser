@@ -3,6 +3,7 @@
 // M4 (dynamic power) scales the beam with speed, so corners do not burn
 // deeper when the machine slows down for them.
 import { sFor } from './laser.js';
+import { auxOff } from './air.js';
 
 const f3 = (v) => { const s = (Math.round(v * 1000) / 1000).toFixed(3).replace(/\.?0+$/, ''); return s === '-0' ? '0' : s; };
 
@@ -35,11 +36,15 @@ export function comments(s) {
   return out.map((t) => `; ${t}`);
 }
 
-// An output: 'M7' | 'M8' | 'aux:<n>' | '' (none). On and off lines.
+// An output: 'M7' | 'M8' | 'aux:<n>' | an "on" command (M64 P<n>, an
+// ncSender switch's) | { on, off } | '' (none). Its on or off line, or null.
 export function outputLine(out, on) {
+  if (out && typeof out === 'object') return (on ? out.on : out.off) || null;
   if (out === 'M7' || out === 'M8') return on ? out : 'M9';
   const m = /^aux:(\d+)$/.exec(out || '');
-  return m ? `${on ? 'M64' : 'M65'} P${m[1]}` : null;
+  if (m) return `${on ? 'M64' : 'M65'} P${m[1]}`;
+  const off = auxOff(out);
+  return off ? (on ? String(out).trim() : off) : null;
 }
 
 // opts: { name, sMin, sMax (the laser's power range; maxS is the old name
@@ -62,6 +67,8 @@ export function gcode(job, opts = {}) {
   note(`ncLaser - ${opts.name || 'artwork'}`);
   note(`${f3(b.w)} x ${f3(b.h)} mm at X${f3(b.x0)} Y${f3(b.y0)} (work coordinates)`);
   note(`${laser.name ? `${laser.name}${laser.spindle ? ` on spindle ${laser.spindle}` : ''}: ` : ''}S0 = off, power 1-100% = S${range.sMin}-S${range.sMax}. Needs laser mode ($32=1).`);
+  const airLine = outputLine(air, true);
+  if (airLine) note(`Air assist: ${opts.airName ? `${opts.airName}, ` : ''}${airLine} on, ${outputLine(air, false)} at the end.`);
   if (laser.spindle) note(`Select the ${laser.name || 'laser'} (spindle ${laser.spindle}) before running this.`);
   if (opts.zUp) {
     if (Number.isFinite(opts.focusZ)) throw new Error('the focus ladder starts where the head is: no focus move');

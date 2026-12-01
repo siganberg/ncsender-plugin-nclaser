@@ -211,3 +211,26 @@ test('which head is selected: one spindle is the laser, unless grblHAL has the s
   assert.equal(N.laser.laserSelected(withOffset, {}, {}), null);
   assert.equal(N.laser.laserSelected(withOffset, { laserMode: false }, {}), false);
 });
+
+test('air assist: ncSender switches that stay on, then M8 and M7; off commands as ncSender makes them', () => {
+  const ncs = { auxOutputs: [
+    { id: 'a1', name: 'Air pump', on: 'M64 P0', enabled: true },
+    { id: 'a2', name: 'Vacuum', on: 'M8', enabled: true },
+    { id: 'a3', name: 'Blast', on: 'M64 P1', enabled: true, quickSec: 1 },
+    { id: 'a4', name: 'Jog air', on: 'M64 P2', enabled: true, holdToActivate: true },
+    { id: 'a5', name: 'Off one', on: 'M64 P3', enabled: false },
+    { id: 'a6', name: 'Bridge out 2', on: '(DONGLE:xio:out 2 1)', enabled: true },
+    { id: 'a7', name: 'Macro', on: 'G4 P1', enabled: true },
+  ] };
+  const c = N.air.airChoices(ncs);
+  assert.deepEqual(c.map((x) => [x.name, x.on, x.off]), [
+    ['Air pump', 'M64 P0', 'M65 P0'], ['Vacuum', 'M8', 'M9'], ['Bridge out 2', '(DONGLE:xio:out 2 1)', '(DONGLE:xio:out 2 0)'], ['M7 (mist)', 'M7', 'M9'],
+  ]);
+  assert.equal(N.air.airChoice(c, undefined).name, 'Air pump');
+  assert.equal(N.air.airChoice(c, 'M7').on, 'M7');
+  assert.equal(N.air.airChoice(N.air.airChoices({}), 'sw:gone').on, 'M8');
+  const j = job([square(0, 0, 10, '#ff0000')]);
+  const g = N.gcode(j, { air: { on: 'M64 P0', off: 'M65 P0' }, airName: 'Air pump' });
+  assert.match(g, /; Air assist: Air pump, M64 P0 on, M65 P0 at the end\./);
+  assert.ok(g.indexOf('\nM64 P0\n') > 0 && g.indexOf('\nM65 P0\n') > g.indexOf('\nM64 P0\n'));
+});

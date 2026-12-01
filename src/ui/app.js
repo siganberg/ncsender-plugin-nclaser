@@ -198,7 +198,23 @@ export function mountApp(root, host) {
   const spindle = () => N.laser.spindleFor(profile(), S.machine);
   const range = () => N.laser.powerRange(profile(), spindle());
   const sAt = (pct) => N.laser.sFor(pct, range());
-  const airOut = () => 'M8';
+  // Air assist: one of ncSender's I/O switches (the visualizer's), or M8/M7;
+  // the choice is remembered per laser in ncLaser's settings
+  const airChoices = () => N.air.airChoices(S.ncs);
+  const airPick = () => N.air.airChoice(airChoices(), S.own?.airOutput?.[laserKey()]);
+  const airOut = () => { const c = airPick(); return c ? { on: c.on, off: c.off } : ''; };
+  const airName = () => airPick()?.name || '';
+  const airSub = () => {
+    const c = airPick();
+    if (!c) return 'No output to switch';
+    return `${esc(c.name)}${c.name.includes(c.on) ? '' : ` (${esc(c.on)})`} on while the job runs${c.off === 'M9' ? '; M9 at the end stops M7 and M8' : ''}`;
+  };
+  async function saveAirOutput(id) {
+    try {
+      await writeOwn((fresh) => ({ ...fresh, airOutput: { ...(fresh.airOutput || {}), [laserKey()]: id } }));
+      if (S.view === 'test') render(); else changed();
+    } catch (e) { flash(`Couldn’t save the air output: ${e.message}`); }
+  }
   // The focus height the focus ladder found (ncLaser's settings, per laser)
   // is used while its switch is on
   const laserKey = () => S.laserId || 'laser';
@@ -419,6 +435,21 @@ export function mountApp(root, host) {
     return [L.closed ? `${L.closed} closed shape${L.closed > 1 ? 's' : ''}` : '', open ? `${open} line${open > 1 ? 's' : ''}` : ''].filter(Boolean).join(', ');
   };
 
+  // The dark bed behind the previews, as RGB (the theme's surface colours;
+  // a dark grey when they can't be read)
+  function bedRgb() {
+    try {
+      const cs = getComputedStyle(root);
+      const a = N.color.parse(cs.getPropertyValue('--color-surface')), b = N.color.parse(cs.getPropertyValue('--color-surface-muted'));
+      if (a && b) return N.color.over(a, 0.6, b);
+      if (a || b) return a || b;
+    } catch { /* not in a page */ }
+    return [30, 36, 46];
+  }
+  // Each layer's colour as drawn on a background: darkened on light material,
+  // lightened on the dark bed, just enough to read (contrast 3:1)
+  const shown = (L, bg) => N.color.readableOn(L.show, bg, 3);
+
   // Artwork preview in an <svg>, Y up, burn order on top
   function drawArt(el, { animate = false, focus = null, material = false } = {}) {
     if (!el || !S.art) return;
@@ -426,20 +457,31 @@ export function mountApp(root, host) {
     el.setAttribute('viewBox', `${b.x0 - pad} ${-b.y1 - pad} ${b.w + 2 * pad} ${b.h + 2 * pad}`);
     const sw = Math.max(b.w, b.h) / 400;
     const byColor = new Map(S.layers.map((L) => [L.color, L]));
-    let html = material ? `<rect x="${b.x0 - pad / 3}" y="${-b.y1 - pad / 3}" width="${b.w + pad / 1.5}" height="${b.h + pad / 1.5}" rx="${pad / 4}" fill="var(--ncl-material)" opacity=".45"/>` : '';
+    // On the Layers step the artwork sits on the picked material's colour
+    const swatch = N.color.parse(mat()?.swatch) || N.color.parse('#d9c3a0'), bed = bedRgb();
+    const bg = material ? N.color.over(swatch, 0.7, bed) : bed;
+    // a halo under each line, the opposite of the line's shift: light under
+    // darkened lines on material, dark under lightened ones on the bed
+    const halo = N.color.luminance(bg) > 0.18 ? 'rgba(255, 255, 255, .45)' : 'var(--ncl-casing)';
+    let html = material ? `<rect x="${b.x0 - pad / 3}" y="${-b.y1 - pad / 3}" width="${b.w + pad / 1.5}" height="${b.h + pad / 1.5}" rx="${pad / 4}" fill="${N.color.hex(swatch)}" opacity=".7"/>` : '';
     let i = 0;
     const order = [...S.layers].sort((a, c) => N.ROLE_ORDER[a.mode === 'Fill' ? 'fill' : a.role] - N.ROLE_ORDER[c.mode === 'Fill' ? 'fill' : c.role]);
     for (const L of order) {
-      const dim = focus && focus !== L.id;
+      const dim = focus && focus !== L.id, col = shown(L, bg);
       const shapes = S.art.filter((s) => s.color === L.color);
       if (L.mode === 'Fill') {
         const d = shapes.filter((s) => s.closed).map((s) => 'M' + s.pts.map((p) => `${p[0].toFixed(3)} ${(-p[1]).toFixed(3)}`).join('L') + 'Z').join('');
-        if (d) html += `<path d="${d}" fill="${L.show}" fill-opacity="${dim ? 0.08 : 0.35}" fill-rule="evenodd" stroke="none" class="${animate ? 'ncl-fillin' : ''}" style="animation-delay:${1.2}s"/>`;
+        if (d) html += `<path d="${d}" fill="${col}" fill-opacity="${dim ? 0.12 : 0.35}" fill-rule="evenodd" stroke="none" class="${animate ? 'ncl-fillin' : ''}" style="animation-delay:${1.2}s"/>`;
       }
       for (const s of shapes) {
         const pts = s.pts.map((p) => `${p[0].toFixed(3)},${(-p[1]).toFixed(3)}`).join(' ');
         const delay = animate ? `style="animation-delay:${Math.min(1.5, i++ * 0.04).toFixed(2)}s"` : '';
-        html += `<polyline points="${pts}" fill="none" stroke="${L.show}" stroke-width="${(L.mode === 'Off' ? 0.6 : 1.1) * sw}" stroke-linecap="round" stroke-linejoin="round" ${animate ? 'pathLength="1" class="ncl-draw"' : ''} ${delay} opacity="${dim ? 0.18 : L.mode === 'Off' ? 0.35 : 1}" ${L.mode === 'Off' ? `stroke-dasharray="${sw * 4} ${sw * 4}"` : ''}/>`;
+        // a dark casing under each line, so any layer colour reads on light
+        // material (grey on plywood) as well as on the dark bed
+        const op = dim ? (material ? 0.5 : 0.3) : L.mode === 'Off' ? 0.5 : 1, dash = L.mode === 'Off' ? `stroke-dasharray="${sw * 4} ${sw * 4}"` : '';
+        const w = (L.mode === 'Off' ? 0.7 : 1.5) * sw, cls = animate ? 'pathLength="1" class="ncl-draw"' : '';
+        html += `<polyline points="${pts}" fill="none" stroke="${halo}" stroke-width="${w * 2.2}" stroke-linecap="round" stroke-linejoin="round" ${cls} ${delay} opacity="${op}" ${dash}/>`;
+        html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" ${cls} ${delay} opacity="${op}" ${dash}/>`;
       }
     }
     el.innerHTML = html;
@@ -480,8 +522,9 @@ export function mountApp(root, host) {
     return `<div class="ncl-card">
       <div class="ncl-row"><div><div class="ncl-row-title">${esc(p?.name || 'Laser')}</div><div class="ncl-row-sub">${what}</div></div></div>
       ${lasers.length > 1 ? `<div class="ncl-seg">${lasers.map((l) => `<button type="button" class="${l.id === S.laserId ? 'sel' : ''}" data-laser="${esc(l.id)}">${esc(l.name)}</button>`).join('')}</div>` : ''}
-      <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">M8 on while the job runs</div></div>
+      <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${S.air ? airSub() : 'Off'}</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
+      ${S.air && airChoices().length > 1 ? `<div class="ncl-seg ncl-air-seg" role="group" aria-label="Air assist output">${airChoices().map((c) => `<button type="button" class="${c.id === airPick()?.id ? 'sel' : ''}" data-airout="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : ''}
       ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${focusOn()}" aria-label="Go to the focus height first" data-act="focuson"></button></div>` : ''}
     </div>`;
@@ -612,7 +655,9 @@ export function mountApp(root, host) {
       const L = S.layers.find((q) => q.color === s.color);
       if (!L || L.mode === 'Off') continue;
       const pts = s.pts.map((p) => { const q = workToBed(p[0], p[1]); return `${q[0].toFixed(2)},${fy(q[1]).toFixed(2)}`; }).join(' ');
-      art += `<polyline points="${pts}" fill="${L.mode === 'Fill' && s.closed ? L.show : 'none'}" fill-opacity=".3" stroke="${L.show}" stroke-width="1.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+      const col = shown(L, bedRgb());
+      art += `<polyline points="${pts}" fill="none" stroke="var(--ncl-casing)" stroke-width="3.4" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>`
+        + `<polyline points="${pts}" fill="${L.mode === 'Fill' && s.closed ? col : 'none'}" fill-opacity=".3" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>`;
     }
     const out = x0 < -1e-6 || y0 < -1e-6 || x0 + b.w > W + 1e-6 || y0 + b.h > H + 1e-6;
     html += `<g class="ncl-art" data-drag>${art}<rect x="${x0}" y="${fy(y0 + b.h)}" width="${b.w}" height="${b.h}" fill="transparent" stroke="${out ? 'var(--color-danger)' : 'var(--color-accent)'}" stroke-width="1" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/></g>`;
@@ -1041,7 +1086,7 @@ export function mountApp(root, host) {
       if (!S.m.mpos || !S.m.wpos) throw new Error('ncSender didn’t say where the laser is: connect it first');
       buildMark();
       const at = S.tbuilt.markAt, p = profile(), r = range();
-      const content = N.gcode(S.tjob, { name: `offset mark, a ${Math.round(S.t.ops.offset.size * 10) / 10} mm cross where the laser is`, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
+      const content = N.gcode(S.tjob, { name: `offset mark, a ${Math.round(S.t.ops.offset.size * 10) / 10} mm cross where the laser is`, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '', airName: S.air ? airName() : '',
         laser: { name: p?.name || '', spindle: spindle()?.num || 0 }, imperial: S.units === 'in', startAt: at });
       const res = await api.post('/api/gcode-files/load-temp', { filename: 'ncLaser offset mark.nc', content });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
@@ -1249,7 +1294,7 @@ export function mountApp(root, host) {
         ${hint('', ICONS.info, [
           fz != null ? `It goes to focus height Z ${n(fz)} ${U()} (beam off) before burning.` : '',
           'Power drops by itself in slow corners (M4).',
-          S.air ? 'Air assist (M8) is on.' : '',
+          S.air ? `Air assist (${esc(airName())}) is on.` : '',
           'Keep the lid closed and never leave the laser running alone.',
         ].filter(Boolean).join(' '))}
       </div>`;
@@ -1316,6 +1361,7 @@ export function mountApp(root, host) {
       if (!materials().some((m) => m.id === S.material)) { S.material = N.MATERIALS[0].id; N.applyMaterial(S.layers, mat()); }
       return changed();
     }
+    if (d.airout) return saveAirOutput(d.airout);
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
@@ -1537,7 +1583,7 @@ export function mountApp(root, host) {
     if (testing) buildTest(); else refreshJob();
     const p = profile(), r = range();
     return N.gcode(testing ? S.tjob : S.job, {
-      name: testing ? testTitle() : S.file?.name, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '',
+      name: testing ? testTitle() : S.file?.name, sMin: r.sMin, sMax: r.sMax, air: S.air ? airOut() : '', airName: S.air ? airName() : '',
       laser: { name: p?.name || '', spindle: spindle()?.num || 0 },
       focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in',
       zUp: testing && isFocus(),

@@ -119,3 +119,14 @@ test('placement: rotate 90° about the anchor and mirror', () => {
   const c = N.apply(m, [10, 5]);
   near(c[0], 100); near(c[1], 100);
 });
+
+test('colours: a layer colour is darkened on light material, lightened on the dark bed, kept when it reads', async () => {
+  const { color } = await import('../src/core/index.js');
+  const ply = color.over(color.parse('#d9c3a0'), 0.7, [30, 36, 46]);
+  const grey = color.readableOn('#8fa3b8', ply, 3);
+  assert.ok(color.contrast(color.parse(grey), ply) >= 3, grey);
+  assert.ok(color.luminance(color.parse(grey)) < color.luminance(color.parse('#8fa3b8')));
+  const dark = color.readableOn('#3030a0', [30, 36, 46], 3);
+  assert.ok(color.contrast(color.parse(dark), [30, 36, 46]) >= 3, dark);
+  assert.equal(color.readableOn('#ff5555', [30, 36, 46], 3), '#ff5555');
+});

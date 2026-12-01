@@ -10,6 +10,7 @@
     --ncl-info: #4ea1ff;
     --ncl-material: #d9c3a0;
     --ncl-burn: #3b2a1c;
+    --ncl-casing: rgba(12, 14, 20, .8);
     --ncl-bed: color-mix(in srgb, var(--color-surface) 60%, var(--color-surface-muted));
     --ncl-grid: color-mix(in srgb, var(--color-text-secondary) 14%, transparent);
     width: calc(100vw - 48px); height: calc(100vh - 48px);
@@ -150,6 +151,8 @@
   .ncl-trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   .ncl-static { height: 42px; display: flex; align-items: center; padding: 0 12px; border-radius: 10px; background: var(--color-surface); font-family: 'JetBrains Mono', ui-monospace, Menlo, monospace; font-size: 15px; white-space: nowrap; }
   .ncl-seg.ncl-ops button { padding: 8px 4px !important; }
+  .ncl-seg.ncl-air-seg { flex-wrap: wrap; }
+  .ncl-seg.ncl-air-seg button { flex: 1 1 auto; min-height: 40px; }
   .ncl-how { display: flex; flex-direction: column; gap: 6px; }
   .ncl-how-play { display: block; width: 100%; padding: 0 !important; border: 0 !important; background: transparent !important; cursor: pointer; }
   .ncl-how-row .ncl-how-play, .ncl-steps-card .ncl-how-play { width: 55%; flex-shrink: 0; }
@@ -301,7 +304,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx45xscj';
+  var BUILD = '0.1.0-mx471ev2';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');
