@@ -567,7 +567,7 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), at('speed'), speedOut(L.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: S.units === 'in' ? 1 : 10 })}
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
-          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power"><i style="width:${L.power}%"></i></div></div>
+          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="1" value="${Math.round(L.power)}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
         </div>${fill}`}
       </div>`;
   }
@@ -1431,6 +1431,20 @@ export function mountApp(root, host) {
     const x = Number(s.replace(',', '.'));
     return Number.isFinite(x) ? x : null;
   };
+  // The power slider: drags the layer's power, the typed field follows
+  let powerRaf = 0;
+  root.addEventListener('input', (e) => {
+    const r = e.target.closest('[data-powerrange]');
+    if (!r) return;
+    const L = layerById(r.dataset.powerrange);
+    if (!L) return;
+    L.power = Math.max(0, Math.min(100, Math.round(+r.value)));
+    const f = root.querySelector(`input.ncl-input[data-k="power"][data-layer="${L.id}"]`);
+    if (f) { f.value = L.power; f.removeAttribute('aria-invalid'); }
+    const bar = root.querySelector(`[data-powerbar="${L.id}"]`);
+    if (bar) { bar.querySelector('label').textContent = `${L.power}% = S${sAt(L.power)}`; bar.querySelector('.ncl-power i').style.width = `${L.power}%`; }
+    if (!powerRaf) powerRaf = requestAnimationFrame(() => { powerRaf = 0; redraw(); });
+  });
   root.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('[data-file]')) return openFile(t.files[0]);
@@ -1485,6 +1499,8 @@ export function mountApp(root, host) {
         if (!f) continue;
         f.querySelector('label').textContent = `${L.power}% = S${sAt(L.power)}`;
         f.querySelector('.ncl-power i').style.width = `${L.power}%`;
+        const r = f.querySelector('[data-powerrange]');
+        if (r && document.activeElement !== r) r.value = Math.round(L.power);
       }
       drawArt(root.querySelector('[data-art]'), { focus: S.focus, material: true });
     }
