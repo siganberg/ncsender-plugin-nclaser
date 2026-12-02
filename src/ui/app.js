@@ -192,7 +192,7 @@ export function mountApp(root, host) {
     S.loading = '';
     render();
   }
-  const pick = (o) => ({ mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
+  const pick = (o) => ({ ...(o.role ? { role: o.role } : {}), mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
   // Built-in materials, then the presets saved from Calibrate for the picked laser
   const laserIds = () => (S.lasers || []).map((l) => l.id);
   const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
@@ -559,7 +559,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-side ncl-picture">
         <div class="ncl-card ncl-viewcard">
           <div class="ncl-view"><svg data-art></svg>
-            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap one to pick it out'}</span></div></div>
+            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode === 'Line' ? (focusL.role === 'cut' ? 'Cut' : 'Score') : focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap one to pick it out'}</span></div></div>
           <div class="ncl-order"><span class="ncl-label">Burn order</span>${N.burnOrder(S.layers).map((L, i) => `${i ? '<span aria-hidden="true">→</span>' : ''}<span class="ncl-chip"><span class="ncl-sw" style="background:${L.show}"></span>${esc(L.name)}</span>`).join('')}</div>
         </div>
         ${laserCard()}
@@ -599,7 +599,10 @@ export function mountApp(root, host) {
   }
   const overTop = (L) => S.m.maxFeed > 0 && L.mode !== 'Off' && L.speed > S.m.maxFeed;
   function layerCard(L) {
-    const modes = L.closed ? ['Fill', 'Line', 'Off'] : ['Line', 'Off'];
+    // Line burns as a score or a cut: the file's guess (a layer named cut,
+    // a red one) picked first, changed here
+    const lineRole = L.role === 'cut' ? 'cut' : 'score';
+    const modes = [...(L.closed ? [['Fill', 'Fill']] : []), ['Score', 'Line', 'score'], ['Cut', 'Line', 'cut'], ['Off', 'Off']];
     const role = L.mode === 'Fill' ? 'engrave the area' : L.mode === 'Off' ? 'skipped' : L.role === 'cut' ? 'cut through, inside shapes first' : 'follow the lines';
     const at = (key) => `data-layer="${L.id}" data-k="${key}"`;
     const fill = L.mode === 'Fill' ? `
@@ -614,7 +617,7 @@ export function mountApp(root, host) {
         <div class="ncl-layer-head">
           <div class="ncl-layer-sw">${L.mode === 'Fill' ? ICONS.fill : L.mode === 'Off' ? ICONS.off : ICONS.line}</div>
           <div style="min-width:0"><div class="ncl-layer-name">${esc(L.name)}</div><div class="ncl-row-sub">${describe(L)} · ${role}</div></div>
-          <div class="ncl-seg">${modes.map((m) => `<button type="button" class="${m === L.mode ? 'sel' : ''}" data-mode="${m}" data-layer="${L.id}">${m}</button>`).join('')}</div>
+          <div class="ncl-seg">${modes.map(([t, m, r]) => `<button type="button" class="${m === L.mode && (!r || r === lineRole) ? 'sel' : ''}" data-mode="${m}"${r ? ` data-role="${r}"` : ''} data-layer="${L.id}">${t}</button>`).join('')}</div>
         </div>
         ${L.mode === 'Off' ? '' : `
         <div class="ncl-layer-fields">
@@ -1524,7 +1527,7 @@ export function mountApp(root, host) {
     }
     if (d.airout) return saveAirOutput(d.airout);
     if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
-    if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
+    if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; if (d.role) L.role = d.role; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
     if (d.autoos) { const L = layerById(d.autoos); L.overscanAuto = true; autoOverscan(L); return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
