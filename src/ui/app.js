@@ -133,6 +133,8 @@ export function mountApp(root, host) {
     if (back) S.view = 'test';
     if (S.view === 'test') { buildTest(); render(); }
     if (back) recheck();
+    const startFrom = await store.load('startFrom');
+    if (startFrom?.origin) Object.assign(S.place, { origin: startFrom.origin, anchor: Number.isFinite(startFrom.anchor) ? startFrom.anchor : S.place.anchor });
     const last = await store.load('last');
     if (last?.bytes && !S.art && !S.loading) openFile(null, last);
   })();
@@ -281,7 +283,11 @@ export function mountApp(root, host) {
   let saveTimer = 0;
   function remember() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => store.save('last', { name: S.file?.name, bytes: S.file?.bytes, layers: S.layers.map((L) => ({ color: L.color, ...pick(L) })), material: S.material, air: S.air, place: S.place, laserId: S.laserId }), 400);
+    saveTimer = setTimeout(() => {
+      store.save('last', { name: S.file?.name, bytes: S.file?.bytes, layers: S.layers.map((L) => ({ color: L.color, ...pick(L) })), material: S.material, air: S.air, place: S.place, laserId: S.laserId });
+      // Start from and the anchor, for the next artwork too (Work zero, say)
+      store.save('startFrom', { origin: S.place.origin, anchor: S.place.anchor });
+    }, 400);
   }
 
   // ---------- placement ----------
@@ -515,7 +521,7 @@ export function mountApp(root, host) {
     // darkened lines on material, dark under lightened ones on the bed
     const halo = N.color.luminance(bg) > 0.18 ? 'rgba(255, 255, 255, .45)' : 'var(--ncl-casing)';
     let html = material ? `<rect x="${b.x0 - pad / 3}" y="${-b.y1 - pad / 3}" width="${b.w + pad / 1.5}" height="${b.h + pad / 1.5}" rx="${pad / 4}" fill="${N.color.hex(bg)}"/>` : '';
-    let i = 0;
+    let i = 0, hits = '';
     const order = [...S.layers].sort((a, c) => N.ROLE_ORDER[a.mode === 'Fill' ? 'fill' : a.role] - N.ROLE_ORDER[c.mode === 'Fill' ? 'fill' : c.role]);
     for (const L of order) {
       const dim = focus && focus !== L.id, col = shown(L, bg);
@@ -537,9 +543,15 @@ export function mountApp(root, host) {
         const px = 'vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round"';
         html += `<polyline points="${pts}" fill="none" stroke="${halo}" stroke-width="${w * 2.2}" ${px} ${cls} ${delay} opacity="${op}" ${dash}/>`;
         html += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" ${px} ${cls} ${delay} opacity="${op}" ${dash}/>`;
+        // Layers step: a wide, invisible target over each line picks its layer
+        if (material) hits += `<polyline points="${pts}" fill="none" stroke="transparent" stroke-width="14" ${px} pointer-events="stroke" data-pick="${L.id}" style="cursor:pointer"><title>${esc(L.name)}</title></polyline>`;
+      }
+      if (material && L.mode === 'Fill') {
+        const d = shapes.filter((s) => s.closed).map((s) => 'M' + s.pts.map((p) => `${p[0].toFixed(3)} ${(-p[1]).toFixed(3)}`).join('L') + 'Z').join('');
+        if (d) hits = `<path d="${d}" fill="transparent" fill-rule="evenodd" pointer-events="fill" data-pick="${L.id}" style="cursor:pointer"><title>${esc(L.name)}</title></path>` + hits;
       }
     }
-    el.innerHTML = html;
+    el.innerHTML = html + hits;
     void byColor;
   }
 
@@ -562,7 +574,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-side ncl-picture">
         <div class="ncl-card ncl-viewcard">
           <div class="ncl-view"><svg data-art></svg>
-            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode === 'Line' ? (focusL.role === 'cut' ? 'Cut' : 'Score') : focusL.mode === 'Fill' ? 'Engrave' : focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap one to pick it out'}</span></div></div>
+            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode === 'Line' ? (focusL.role === 'cut' ? 'Cut' : 'Score') : focusL.mode === 'Fill' ? 'Engrave' : focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap a line or a layer to pick it out'}</span></div></div>
           <div class="ncl-order"><span class="ncl-label">Burn order</span>${N.burnOrder(S.layers).map((L, i) => `${i ? '<span aria-hidden="true">→</span>' : ''}<span class="ncl-chip"><span class="ncl-sw" style="background:${L.show}"></span>${esc(L.name)}</span>`).join('')}</div>
         </div>
         ${laserCard()}
@@ -1540,6 +1552,13 @@ export function mountApp(root, host) {
   const layerById = (id) => S.layers.find((L) => L.id === id);
 
   root.addEventListener('click', (e) => {
+    // a line in the Layers preview picks its layer and shows its settings
+    const pk = e.target.closest('[data-pick]');
+    if (pk) {
+      S.focus = pk.dataset.pick; render();
+      root.querySelector(`.ncl-layer[data-focus="${pk.dataset.pick}"]`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      return;
+    }
     const card = e.target.closest('[data-focus]');
     // tapping a layer picks it out in the preview; tapping it again shows all
     if (card && !e.target.closest('button, input, select')) { S.focus = S.focus === card.dataset.focus ? null : card.dataset.focus; render(); return; }
