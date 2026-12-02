@@ -61,13 +61,13 @@ export function refineGrid(op, o, grid, cell, maxFeed = null) {
     const pw = [...grid.powers].sort((x, y) => x - y);
     const dp = pw.length > 1 ? (pw[pw.length - 1] - pw[0]) / (pw.length - 1) : 10;
     // at least a 1% step per column (0.1% under 3%: a strong laser marks at
-    // 1%), and inside 0.1-100 (shifted, not cut, at an end)
+    // 1%), and inside one step-100 (shifted, not cut, at an end: never a 0% column)
     const unit = cell.power < 3 ? 0.1 : 1, r1 = (v) => Math.round(v / unit) * unit;
     const half = Math.max(dp, ((o.cols - 1) / 2) * unit);
     let a = cell.power - half, b = cell.power + half;
     if (b > 100) { a -= b - 100; b = 100; }
-    if (a < 0.1) { b += 0.1 - a; a = 0.1; }
-    n.pFrom = +Math.max(0.1, r1(a)).toFixed(1); n.pTo = +Math.min(100, r1(b)).toFixed(1);
+    if (a < unit) { b += unit - a; a = unit; }
+    n.pFrom = +Math.max(unit, r1(a)).toFixed(1); n.pTo = +Math.min(100, r1(b)).toFixed(1);
   }
   return n;
 }

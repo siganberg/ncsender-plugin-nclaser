@@ -121,13 +121,15 @@ export async function readBurn(bytes) {
   }
   const used = new Set(pr.shapes.map((s) => s.layer));
   const layers = [...used].map((i) => {
-    const L = byIndex.get(i) || {}, num = (v) => (Number.isFinite(+v) ? +v : null);
+    // null or blank is missing (+null would be 0: a layer first in the order)
+    const L = byIndex.get(i) || {}, num = (v) => (v == null || v === '' || !Number.isFinite(+v) ? null : +v);
     return {
       color: burnColor(i), name: nameOf(i), index: i,
       // the name wins over BurnCraft's Line/Fill: a layer named engrave is
       // engraved (ncLaser keeps Line where its shapes can't be filled)
       mode: L.output === false ? 'Off' : L.mode === 'Fill' || ENGRAVE_WORD.test(L.name || '') ? 'Fill' : 'Line',
-      role: L.mode === 'Fill' || ENGRAVE_WORD.test(L.name || '') ? 'fill' : /cut|through|outline|contour|(^|[^a-z])tabs?([^a-z]|$)/i.test(L.name || '') ? 'cut' : 'score',
+      // tabs on in BurnCraft: a cut, whatever its name
+      role: L.mode === 'Fill' || ENGRAVE_WORD.test(L.name || '') ? 'fill' : L.tabs?.on || /cut|through|outline|contour|(^|[^a-z])tabs?([^a-z]|$)/i.test(L.name || '') ? 'cut' : 'score',
       speed: num(L.speed), power: num(L.max_power), passes: num(L.passes), interval: num(L.interval), angle: num(L.angle),
       bidir: typeof L.bidirectional === 'boolean' ? L.bidirectional : null,
       tabs: L.tabs && L.tabs.on ? { on: true, count: num(L.tabs.count) || 4, width: num(L.tabs.width) || 2 } : null,

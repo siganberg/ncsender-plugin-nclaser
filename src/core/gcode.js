@@ -79,9 +79,13 @@ export function gcode(job, opts = {}) {
     if (Number.isFinite(opts.focusZ) || opts.travelFirst) throw new Error('the focus ladder starts where the head is: no focus move');
     note('Start with the laser at Z0 over the scrap. The first line burns there; each next one moves up by its step (relative moves), never down.');
   }
-  const startZ = Number.isFinite(opts.focusZ) ? opts.focusZ : opts.travelFirst ? 0 : null;
+  // Started away from the head: over the start, then down to the focus
+  // height, else the first layer's own height (a ladder from a Lowest Z),
+  // else Z0; never down before moving over
+  const firstZ = job.layers.find((l) => l.moves.length)?.L?.z;
+  const startZ = Number.isFinite(opts.focusZ) ? opts.focusZ : opts.travelFirst ? (Number.isFinite(firstZ) ? firstZ : 0) : null;
   if (Number.isFinite(opts.focusZ)) note(`Focus: the laser goes to Z${f3(opts.focusZ)}, measured from work Z0 at the stock top with the laser (as the focus ladder).`);
-  else if (opts.travelFirst) note('The laser goes to Z0 (the stock top, as set with the laser) at the start, beam off.');
+  else if (opts.travelFirst) note(`The laser goes to Z${f3(startZ)} (measured from Z0, the stock top) at the start, beam off.`);
   if (opts.travelFirst) note('It goes over the start first at the height it is at, then down.');
   const cutOff = Number.isFinite(opts.cutOffset) && opts.cutOffset !== 0 && !opts.zUp ? opts.cutOffset : 0;
   const baseZ = Number.isFinite(startZ) ? startZ : 0;

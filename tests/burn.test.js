@@ -79,3 +79,12 @@ test('readBurn: a layer named engrave is engraved even when BurnCraft has it as 
   const r = await N.readBurn(zip('burncraft.json', JSON.stringify(doc)));
   assert.deepEqual([r.layers[0].mode, r.layers[0].role], ['Fill', 'fill']);
 });
+
+test('readBurn review fixes: tabs on means a cut; a blank priority is missing', async () => {
+  const doc = { project: { shapes: [sq(0, 0, 10, 2), sq(20, 0, 10, 5)], layers: [
+    L(2, 'Outer', 'Line', { tabs: { on: true, count: 4, width: 1 }, priority: 5 }), L(5, 'C05', 'Line', { priority: null })] } };
+  const r = await N.readBurn(zip('burncraft.json', JSON.stringify(doc)));
+  const outer = r.layers.find((x) => x.name === 'Outer'), c5 = r.layers.find((x) => x.name === 'C05');
+  assert.deepEqual([outer.role, outer.tabs?.on], ['cut', true]);
+  assert.equal(c5.order, 5, 'null priority: the layer number, not 0');
+});

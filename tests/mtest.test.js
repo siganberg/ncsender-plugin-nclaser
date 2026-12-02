@@ -295,3 +295,20 @@ test('powers in tenths: spread without float tails, Refine below 3% steps by 0.1
   const s = [...new Set(N.gcode(job, { sMax: 1000 }).match(/ S\d+/g))].sort();
   assert.deepEqual(s, [' S0', ' S2', ' S4', ' S6', ' S8', ' S10'].sort(), '0.2-1% of S1000');
 });
+
+test('review fixes: a ladder from a Lowest Z started away moves over first; no Z before XY', () => {
+  const t = N.focusLadder({ zs: [-2, -1.5, -1], length: 10, spacing: 3, power: 20, speed: 1500, absolute: true });
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 50, ay: 60 });
+  const g = N.gcode(job, { sMax: 1000, travelFirst: true }).split('\n').filter((l) => !/^[;(]/.test(l));
+  const firstXY = g.findIndex((l) => /^G0 X/.test(l)), firstZ = g.findIndex((l) => /^G0 Z/.test(l));
+  assert.ok(firstXY >= 0 && firstXY < firstZ, g.slice(0, 5).join(' | '));
+  assert.equal(g[firstZ], 'G0 Z-2 S0', 'straight to the first rung, not via Z0');
+  assert.ok(g.indexOf('G0 Z-2 S0') < g.findIndex((l) => /^G1/.test(l)));
+});
+
+test('review fix: Refine next to the lowest power starts at one step, never 0%', () => {
+  const g = { powers: [10, 30, 50, 70, 90], speeds: [1000, 2000, 4000, 8000] };
+  const n = N.refineGrid('engrave', { pFrom: 10, pTo: 90, cols: 5, sFrom: 1000, sTo: 8000, rows: 4, passes: 1 }, g, { power: 10, speed: 2000, passes: 1 });
+  assert.ok(n.pFrom >= 1 && n.pFrom < 10 && n.pTo > 10, JSON.stringify(n));
+  assert.ok(!N.spread(n.pFrom, n.pTo, 5, 1).includes(0));
+});

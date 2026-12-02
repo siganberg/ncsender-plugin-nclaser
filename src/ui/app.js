@@ -441,6 +441,7 @@ export function mountApp(root, host) {
     watchMachine(step === 3);
     if (step === 4) startSim(); else sim.stop();
     addEnlargeButtons();
+    fitLayerMenus();
   }
 
   function footer() {
@@ -915,7 +916,8 @@ export function mountApp(root, host) {
     }
     // whole percents, or tenths when the columns are closer than 1% apart
     const pLo = Math.min(o.pFrom, o.pTo), pHi = Math.max(o.pFrom, o.pTo), pStep = o.cols > 1 && (pHi - pLo) / (o.cols - 1) < 1 ? 0.1 : 1;
-    const powers = isThrough() ? [o.power] : [...new Set(N.spread(pLo, pHi, o.cols, pStep))];
+    // never a 0% column (a Refine next to the lowest power): at least one step
+    const powers = isThrough() ? [o.power] : [...new Set(N.spread(pLo, pHi, o.cols, pStep).map((v) => Math.max(v, pStep)))];
     const lo = Math.min(o.passFrom, o.passTo), hi = Math.max(o.passFrom, o.passTo);
     const passesList = isThrough() ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i) : null;
     const sStep = S.units === 'in' ? 25.4 : 10;
@@ -1638,6 +1640,18 @@ export function mountApp(root, host) {
   // ---------- enlarge a preview: full screen, wheel / pinch zoom, drag pans ----------
   // (as QuickCut's shape previews; a snapshot of the picture, so its own
   // clicks, picks and drags stay on the page)
+  // Each layer's settings menu as wide as its chosen text, measured in its
+  // own font (the browser sizes a menu from its options, a few px short)
+  let measureCtx = null;
+  function fitLayerMenus() {
+    for (const sel of root.querySelectorAll('select.ncl-lmat')) {
+      const cs = getComputedStyle(sel), text = sel.options[sel.selectedIndex]?.text || '';
+      measureCtx = measureCtx || document.createElement('canvas').getContext('2d');
+      measureCtx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      const w = Math.ceil(measureCtx.measureText(text).width + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth)) + 8;
+      sel.style.width = `${Math.min(260, w)}px`;
+    }
+  }
   function addEnlargeButtons() {
     for (const svgEl of root.querySelectorAll('.ncl-view > svg[data-art], .ncl-view > svg[data-bed], .ncl-view > svg[data-test]')) {
       const view = svgEl.parentElement;
@@ -2048,7 +2062,8 @@ export function mountApp(root, host) {
       focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in',
       zUp: testing && isFocus() && !ladderAbs(),
       // not starting where the head is (work zero, a bed point): it may be parked
-      travelFirst: testing ? !isFocus() && S.t.origin !== 'laser' : !['laser', 'cross'].includes(S.place.origin),
+      // a ladder from a Lowest Z too: it goes to its heights, so over the start first
+      travelFirst: testing ? (isFocus() ? ladderAbs() : true) && S.t.origin !== 'laser' : !['laser', 'cross'].includes(S.place.origin),
       cutOffset: testing && isFocus() ? 0 : cutOff(),
     });
   }
