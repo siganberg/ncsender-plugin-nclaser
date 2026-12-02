@@ -192,7 +192,7 @@ export function mountApp(root, host) {
     S.loading = '';
     render();
   }
-  const pick = (o) => ({ ...(o.role ? { role: o.role } : {}), matId: o.matId || null, mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
+  const pick = (o) => ({ ...(o.role ? { role: o.role } : {}), ...(o.tabs ? { tabs: { ...o.tabs } } : {}), matId: o.matId || null, mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
   // Built-in materials, then the presets saved from Calibrate for the picked laser
   const laserIds = () => (S.lasers || []).map((l) => l.id);
   const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
@@ -612,6 +612,22 @@ export function mountApp(root, host) {
       <optgroup label="Starting points">${N.MATERIALS.map(opt).join('')}</optgroup>
     </select>`;
   }
+  // Tabs on a cut layer: the tab power that scores like the material's score
+  // setting would, at this layer's (slower) cut speed
+  function tabPowerFor(L) {
+    const sc = layerMat(L).score;
+    if (!sc || !(sc[0] > 0)) return 5;
+    return Math.max(1, Math.min(L.power || 100, Math.round((sc[1] * (L.speed || sc[0])) / sc[0] * 10) / 10));
+  }
+  function tabsCard(L, at) {
+    const tb = L.tabs || {};
+    return `<div class="ncl-extra" title="Short stretches of the outer outlines that hold the part in the sheet: beam off on the first passes, scored at Tab power on the last. Holes still cut through">
+      <div class="ncl-field"><label>Leave tabs</label><div class="ncl-toggle-row"><button class="ncl-toggle" type="button" role="switch" aria-checked="${!!tb.on}" aria-label="Leave tabs" data-tabs="${L.id}"></button></div></div>
+      ${tb.on ? `${numField('Tabs', '', at('tabCount'), tb.count, null, { step: 1, min: 1, max: 12, integer: true })}
+        ${numField('Tab width', U(), at('tabWidth'), plain(tb.width, S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.02), min: lenStep(0.2, 0.01), max: lenStep(20, 0.8) })}
+        ${numField('Tab power', '%', at('tabPower'), tb.power, null, { step: 1, min: 0, max: 100 })}` : ''}
+    </div>`;
+  }
   function layerCard(L) {
     // Line burns as a score or a cut: the file's guess (a layer named cut,
     // a red one) picked first, changed here
@@ -640,7 +656,7 @@ export function mountApp(root, host) {
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
           <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="1" value="${Math.round(L.power)}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
-        </div>${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
+        </div>${L.mode === 'Line' && L.role === 'cut' && L.closed ? tabsCard(L, at) : ''}${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
       </div>`;
   }
 
@@ -1544,6 +1560,7 @@ export function mountApp(root, host) {
     if (d.material) { S.material = d.material; applyMat(S.layers.filter((L) => !L.matId)); return changed(); }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; if (d.role) L.role = d.role; S.focus = L.id; applyMat([L]); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
+    if (d.tabs) { const L = layerById(d.tabs); L.tabs = { count: 4, width: 2, ...(L.tabs || {}), on: !L.tabs?.on }; if (!Number.isFinite(L.tabs.power)) L.tabs.power = tabPowerFor(L); return changed(); }
     if (d.autoos) { const L = layerById(d.autoos); L.overscanAuto = true; autoOverscan(L); return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
     if (d.anchor) { const b = S.job?.bounds; S.place.anchor = +d.anchor; if (S.place.origin === 'bed' && b) [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); return changed(); }
@@ -1660,7 +1677,11 @@ export function mountApp(root, host) {
         const os = root.querySelector(`input[data-layer="${L.id}"][data-k="overscan"]`);
         if (os && os !== t) os.value = plain(L.overscan, S.units === 'in' ? 3 : 2);
       }
-      t.value = { speed: () => speedOut(L.speed), power: () => L.power, passes: () => L.passes, angle: () => L.angle,
+      if (t.dataset.k === 'tabCount') L.tabs.count = Math.max(1, Math.min(12, Math.round(v)));
+      if (t.dataset.k === 'tabWidth') L.tabs.width = Math.max(0.2, Math.min(20, N.units.toMm(v, S.units)));
+      if (t.dataset.k === 'tabPower') L.tabs.power = Math.max(0, Math.min(100, v));
+      t.value = { tabCount: () => L.tabs.count, tabWidth: () => plain(L.tabs.width, S.units === 'in' ? 3 : 2), tabPower: () => L.tabs.power,
+        speed: () => speedOut(L.speed), power: () => L.power, passes: () => L.passes, angle: () => L.angle,
         interval: () => plain(L.interval, S.units === 'in' ? 4 : 2), overscan: () => plain(L.overscan, S.units === 'in' ? 3 : 2) }[t.dataset.k]();
       return redraw();
     }

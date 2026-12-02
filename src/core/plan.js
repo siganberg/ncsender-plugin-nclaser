@@ -104,10 +104,38 @@ export function orderPaths(shapes, from = [0, 0]) {
     let pts = best.pts;
     if (best.closed && bestI) pts = pts.slice(bestI, -1).concat(pts.slice(0, bestI + 1));
     if (rev) pts = pts.slice().reverse();
-    out.push({ ...best, pts });
+    out.push({ ...best, pts, depth: depth.get(best) });
     pos = pts[pts.length - 1];
   }
   return out;
+}
+
+// Tabs on a closed path: `count` gaps `width` mm long, evenly spaced by
+// length (centred between equal stretches from the start). Returns the path
+// as runs [{ to: [x, y], tab }] from pts[0], or null when there is no room
+// (fewer tabs on a short path; none under two tab widths).
+export function tabRuns(pts, { count = 4, width = 2 } = {}) {
+  const segs = [];
+  let total = 0;
+  for (let i = 1; i < pts.length; i++) { const d = dist(pts[i - 1], pts[i]); segs.push([pts[i - 1], pts[i], total, d]); total += d; }
+  const n = Math.min(Math.max(0, Math.round(count)), Math.floor(total / (2 * width)));
+  if (!(n > 0) || !(width > 0)) return null;
+  const marks = [];
+  for (let i = 0; i < n; i++) { const c = ((i + 0.5) * total) / n; marks.push(c - width / 2, c + width / 2); }
+  const at = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  const inTab = (s) => { for (let i = 0; i < marks.length; i += 2) if (s >= marks[i] && s < marks[i + 1]) return true; return false; };
+  const runs = [];
+  let k = 0;
+  for (const [a, b, s0, d] of segs) {
+    while (k < marks.length && marks[k] <= s0 + 1e-9) k++;
+    let s = s0;
+    while (k < marks.length && marks[k] < s0 + d - 1e-9) {
+      runs.push({ to: at(a, b, (marks[k] - s0) / d), tab: inTab((s + marks[k]) / 2) });
+      s = marks[k]; k++;
+    }
+    runs.push({ to: b, tab: inTab((s + s0 + d) / 2) });
+  }
+  return runs;
 }
 
 // The whole job. art: shapes as imported; layers: from buildLayers (+ user edits)
@@ -145,11 +173,17 @@ export function plan(art, layers, placement, { rapid = 5000, maxFeed = null } = 
         }
       }
     } else {
+      // Tabs (a cut's outer outlines only: holes still fall out): beam off
+      // over them, then scored at the tab power on the last pass
+      const tabs = L.role === 'cut' && L.tabs?.on && L.tabs.count > 0 && L.tabs.width > 0 ? L.tabs : null;
+      const tabP = tabs ? Math.max(0, Math.min(100, tabs.power || 0)) / 100 : 0, passes = Math.max(1, L.passes);
       for (const s of orderPaths(shapes, pos || [0, 0])) {
-        for (let pass = 0; pass < Math.max(1, L.passes); pass++) {
+        const runs = tabs && s.closed && s.depth === 0 ? tabRuns(s.pts, tabs) : null;
+        for (let pass = 0; pass < passes; pass++) {
           // A closed shape runs again from where it ended; an open one goes back
           if (!pos || dist(pos, s.pts[0]) > 1e-6) go(s.pts[0]);
-          for (let i = 1; i < s.pts.length; i++) feed(s.pts[i], p);
+          if (runs) for (const r of runs) feed(r.to, r.tab ? (pass === passes - 1 ? tabP : 0) : p);
+          else for (let i = 1; i < s.pts.length; i++) feed(s.pts[i], p);
         }
       }
     }
