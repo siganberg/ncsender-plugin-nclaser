@@ -20,7 +20,7 @@ export const TEST_DEFAULTS = {
   // cut-through: one power, passes across
   through: { power: 100, passFrom: 1, passTo: 4, sFrom: 100, sTo: 800, rows: 4 },
   // the focus ladder: from Z0 up by zStep, lines of `length`
-  focus: { zFrom: 0, zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40 },
+  focus: { zFrom: 0, zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40, spacing: 3 },
 };
 
 // n values from a to b, evenly spaced, rounded to `step`

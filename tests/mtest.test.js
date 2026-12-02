@@ -239,3 +239,13 @@ test('focus ladder from a Lowest Z: absolute heights, below Z0 too, still lowest
   const focused = N.gcode(N.plan(grid('cut').art, grid('cut').layers, { anchor: 6, ax: 0, ay: 0 }), { sMax: 1000, focusZ: -7, cutOffset: -4 });
   assert.ok(/G0 Z-11 S0/.test(focused) && !/Cuts go below Z0/.test(focused), 'a saved focus height: no Z0 warning');
 });
+
+test('focus ladder: lines at the spacing given, labels shrink to fit', () => {
+  for (const spacing of [1.5, 4]) {
+    const t = N.focusLadder({ zs: [0, 0.5, 1, 1.5], length: 40, spacing, power: 20, speed: 1500 });
+    const ys = t.art.filter((s) => s.pts.length === 2 && Math.abs(s.pts[1][0] - s.pts[0][0] - 40) < 1e-6).map((s) => s.pts[0][1]);
+    assert.deepEqual(ys.slice(1).map((y, i) => +(y - ys[i]).toFixed(6)), [spacing, spacing, spacing]);
+    const labelH = Math.max(...t.art.filter((s) => s.pts.length > 2 || Math.abs(s.pts[1][0] - s.pts[0][0] - 40) > 1e-6).flatMap((s) => s.pts.map((p) => p[1]))) - Math.min(...t.art.flatMap((s) => s.pts.map((p) => p[1])));
+    assert.ok(labelH <= 3 * spacing + Math.min(3, spacing * 0.7) + 1e-6, 'labels no taller than their rung');
+  }
+});

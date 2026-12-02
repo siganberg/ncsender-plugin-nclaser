@@ -803,7 +803,7 @@ export function mountApp(root, host) {
   }
   function buildLadder() {
     const o = S.t.ops.focus;
-    const built = N.focusLadder({ zs: ladderZs(), length: o.length, spacing: 4, power: o.power, speed: o.speed, labels: S.t.labels, zText: zLabel, absolute: ladderAbs() });
+    const built = N.focusLadder({ zs: ladderZs(), length: o.length, spacing: o.spacing || 3, power: o.power, speed: o.speed, labels: S.t.labels, zText: zLabel, absolute: ladderAbs() });
     const at = S.t.origin === 'laser' && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : [0, 0];
     S.tbuilt = { ...built, powers: [o.power], speeds: [o.speed] };
     S.tjob = N.plan(built.art, built.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid });
@@ -854,7 +854,8 @@ export function mountApp(root, host) {
       if (k === 'zStep') f.zStep = Math.max(0.05, Math.min(5, len(v)));
       if (k === 'zFrom') f.zFrom = Math.max(-100, Math.min(100, Math.round(len(v) * 1000) / 1000));
       if (k === 'length') f.length = Math.max(5, Math.min(200, len(v)));
-      t.value = { fPower: () => f.power, fSpeed: () => speedOut(f.speed), lines: () => f.lines, zStep: () => plain(f.zStep), zFrom: () => plain(f.zFrom || 0, S.units === 'in' ? 3 : 2), length: () => plain(f.length) }[k]?.() ?? t.value;
+      if (k === 'fSpacing') f.spacing = Math.max(1, Math.min(20, len(v)));
+      t.value = { fPower: () => f.power, fSpeed: () => speedOut(f.speed), lines: () => f.lines, zStep: () => plain(f.zStep), zFrom: () => plain(f.zFrom || 0, S.units === 'in' ? 3 : 2), length: () => plain(f.length), fSpacing: () => plain(f.spacing || 3, S.units === 'in' ? 3 : 2) }[k]?.() ?? t.value;
       if (['lines', 'zStep', 'zFrom'].includes(k)) { const hi = root.querySelector('[data-highest]'), ht = root.querySelector('[data-heights]'), zs = root.querySelector('[data-zstatus]');
         if (hi) hi.textContent = `Z ${zLabel(ladderZs().at(-1))} ${U()}`; if (ht) ht.textContent = heightsText(); if (zs) zs.textContent = zStatus(); }
       if (k === 'zFrom') { S.t.pick = null; S.t.save = null; rememberTest(); buildTest(); return render(); }
@@ -1015,6 +1016,7 @@ export function mountApp(root, host) {
           </div>
           <div class="ncl-trio">
             ${numField('Line length', U(), at('length'), plain(f.length), 'length', { step: lenStep(5, 0.25), min: lenStep(5, 0.2), max: lenStep(200, 7.8) })}
+            ${numField('Line spacing', U(), at('fSpacing'), plain(f.spacing || 3, S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.02), min: lenStep(1, 0.04), max: lenStep(20, 0.8) })}
           </div>
         </div>
         <div class="ncl-card">
