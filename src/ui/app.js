@@ -701,7 +701,7 @@ export function mountApp(root, host) {
           </div>
         </div>
         <div class="ncl-card ncl-wide">
-          <div><div class="ncl-row-title">Frame the job</div><div class="ncl-row-sub">Moves the head around the outline ${frameBeamNote()} (Frame power, in the laser card), so you can check it fits the material.</div></div>
+          <div><div class="ncl-row-title">Frame the job</div><div class="ncl-row-sub">Moves the head around the outline ${frameBeamNote()} (Frame power, in the laser card)${frameZ() != null ? `, at focus Z ${zLabel(frameZ())} ${U()}` : ''}, so you can check it fits the material.</div></div>
           <button class="ncl-btn ${S.framing ? 'run' : ''}" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
           ${!S.m.connected ? '<div class="ncl-row-sub">Connect to the machine to frame.</div>' : ''}
         </div>
@@ -1784,6 +1784,9 @@ export function mountApp(root, host) {
     const j = await r.json().catch(() => ({}));
     if (!r.ok || j.success === false || j.error) throw new Error((j.error && j.error.message) || j.error || `ncSender said ${r.status}`);
   }
+  // The height framing traces at: the focus height when programs go there
+  // (Go to focus Z first), as the job's engraving would; else where it is
+  const frameZ = () => { const z = S.view === 'test' ? (isFocus() ? null : testFocusZ()) : focusZ(); return Number.isFinite(z) ? z : null; };
   async function frame() {
     await readMachine();
     if (!/idle/i.test(S.m.status)) return flash(`The machine is ${S.m.status || 'busy'}. Frame when it is idle.`);
@@ -1797,10 +1800,15 @@ export function mountApp(root, host) {
     const sure = S.machine && (S.machine.spindles.length < 2 || N.laser.laserSelected(S.machine, S.ncs, S.m.raw) === true);
     const beam = S.m.laserMode && sure && framePct() > 0 ? sAt(framePct()) : 0;
     const back = ['laser', 'cross'].includes(S.view === 'test' ? S.t.origin : S.place.origin) && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : null;
+    // At the engrave (focus) height when programs go there: up to ncSender's
+    // Safe Z ($SAFEZ) before moving over, down to the focus height at the start
+    const fz = frameZ();
     S.framing = true; render(); watchMachine(true);
     try {
       await send('G90 G21');
+      if (fz != null) await send('$SAFEZ');
       await send(`G0 X${f3(corners[0][0])} Y${f3(corners[0][1])}`);
+      if (fz != null) await send(`G0 Z${f3(fz)}`);
       if (beam) await send(`M4 S${beam}`);
       for (const c of corners.slice(1)) await send(`G1 X${f3(c[0])} Y${f3(c[1])} F3000`);
       await send('M5 S0');
