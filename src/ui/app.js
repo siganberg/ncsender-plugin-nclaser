@@ -127,7 +127,12 @@ export function mountApp(root, host) {
       for (const k of Object.keys(S.t.ops)) if (lastTest.ops[k]) Object.assign(S.t.ops[k], lastTest.ops[k]);
       for (const k of ['op', 'material', 'cell', 'gap', 'interval', 'labels', 'origin']) if (lastTest[k] != null) S.t[k] = lastTest[k];
     }
+    // Back on the test that was loaded to burn, to pick the result
+    const resume = await store.load('resume');
+    const back = resume?.view === 'test' && S.view === 'wizard';
+    if (back) { S.view = 'test'; if (resume.op) S.t.op = resume.op; }
     if (S.view === 'test') { buildTest(); render(); }
+    if (back) recheck();
     const last = await store.load('last');
     if (last?.bytes && !S.art && !S.loading) openFile(null, last);
   })();
@@ -1443,6 +1448,7 @@ export function mountApp(root, host) {
   // ---------- events ----------
   function go(k) {
     if (k < 1 || k > S.maxStep) return;
+    if (S.view === 'test') store.save('resume', null);
     S.view = 'wizard';
     S.step = k;
     if (k === 4) refreshJob();
@@ -1743,6 +1749,8 @@ export function mountApp(root, host) {
       laser: { name: p?.name || '', spindle: spindle()?.num || 0 },
       focusZ: testing ? testFocusZ() : focusZ(), imperial: S.units === 'in',
       zUp: testing && isFocus(),
+      // not starting where the head is (work zero, a bed point): it may be parked
+      travelFirst: testing ? !isFocus() && S.t.origin !== 'laser' : !['laser', 'cross'].includes(S.place.origin),
     });
   }
   async function loadProgram(btn) {
@@ -1759,6 +1767,8 @@ export function mountApp(root, host) {
       if (offBed((S.view === 'test' ? S.tjob : S.job).reach)) { render(); throw new Error('the job runs off the bed'); }
       const res = await api.post('/api/gcode-files/load-temp', { filename: programName(), content: program() });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
+      // a test was loaded to burn: the next open comes back here to pick the result
+      if (S.view === 'test') await store.save('resume', { view: 'test', op: S.t.op });
       close();
     } catch (e) {
       btn.disabled = false;

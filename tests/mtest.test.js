@@ -193,3 +193,17 @@ test('refineGrid: a finer grid around the picked cell, inside the limits', () =>
   const th = N.refineGrid('through', N.TEST_DEFAULTS.through, { powers: [100], speeds: [100, 200, 400, 800], passesList: [1, 2, 3, 4] }, { power: 100, speed: 200, passes: 1 });
   assert.deepEqual([th.passFrom, th.passTo, th.power], [1, 3, 100]);
 });
+
+test('a job started away from the head goes over the start, then down to Z0 or the focus height', () => {
+  const t = grid('score');
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 30, ay: 40 });
+  const lines = (o) => N.gcode(job, { sMax: 1000, ...o }).split('\n').filter((l) => !/^[(;]/.test(l));
+  const g = lines({ travelFirst: true });
+  const xy = g.findIndex((l) => /^G0 X[\d.-]+ Y[\d.-]+ S0$/.test(l)), z = g.indexOf('G0 Z0 S0');
+  assert.ok(xy >= 0 && z === xy + 1, 'over the start, then Z0');
+  assert.ok(g.findIndex((l) => /^M4|^G1/.test(l)) > z, 'before any burning');
+  const f = lines({ travelFirst: true, focusZ: 2.5 });
+  assert.equal(f[f.findIndex((l) => /^G0 X/.test(l)) + 1], 'G0 Z2.5 S0', 'the focus height instead of Z0');
+  assert.ok(!lines({}).some((l) => /^G0 Z/.test(l)), 'starting at the head: no Z move');
+  assert.throws(() => N.gcode(job, { zUp: true, travelFirst: true }));
+});

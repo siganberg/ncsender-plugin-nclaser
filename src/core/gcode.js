@@ -53,6 +53,9 @@ export function outputLine(out, on) {
 //   imperial (G20 again at the end), startAt: [x, y] (move there at the end),
 //   startZ (the work Z the head is at when it starts: a layer with its own z
 //   moves there first, beam off, only when it differs),
+//   travelFirst (the job starts away from the head, at work zero or a bed
+//   point: the head may be parked anywhere, so it goes over the start at
+//   the height it's at, then down to focusZ, or Z0 without one),
 //   zUp (the focus ladder: each layer's z is reached by a relative move up,
 //   G91 G0 Z+step, so the program can only ever go up from wherever the head
 //   starts, run now or saved and run later; a move down throws) }
@@ -71,17 +74,22 @@ export function gcode(job, opts = {}) {
   if (airLine) note(`Air assist: ${opts.airName ? `${opts.airName}, ` : ''}${airLine} on, ${outputLine(air, false)} at the end.`);
   if (laser.spindle) note(`Select the ${laser.name || 'laser'} (spindle ${laser.spindle}) before running this.`);
   if (opts.zUp) {
-    if (Number.isFinite(opts.focusZ)) throw new Error('the focus ladder starts where the head is: no focus move');
+    if (Number.isFinite(opts.focusZ) || opts.travelFirst) throw new Error('the focus ladder starts where the head is: no focus move');
     note('Start with the laser at Z0 over the scrap. The first line burns there; each next one moves up by its step (relative moves), never down.');
   }
+  const startZ = Number.isFinite(opts.focusZ) ? opts.focusZ : opts.travelFirst ? 0 : null;
   if (Number.isFinite(opts.focusZ)) note(`Focus: the laser goes to Z${f3(opts.focusZ)}, measured from work Z0 at the stock top with the laser (as the focus ladder).`);
+  else if (opts.travelFirst) note('The laser goes to Z0 (the stock top, as set with the laser) at the start, beam off.');
+  if (opts.travelFirst) note('It goes over the start first at the height it is at, then down.');
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
-  if (Number.isFinite(opts.focusZ)) out.push(`G0 Z${f3(opts.focusZ)} S0`);
+  const first = opts.travelFirst ? job.layers.find((l) => l.moves.length)?.moves[0] : null;
+  if (first) out.push(`G0 X${f3(first.x)} Y${f3(first.y)} S0`);
+  if (Number.isFinite(startZ)) out.push(`G0 Z${f3(startZ)} S0`);
   const airOn = outputLine(air, true);
   if (airOn) out.push(airOn);
   let lastF = null, lastS = null, beam = false;
-  let lastZ = Number.isFinite(opts.focusZ) ? opts.focusZ : Number.isFinite(opts.startZ) ? opts.startZ : opts.zUp ? 0 : null;
+  let lastZ = Number.isFinite(startZ) ? startZ : Number.isFinite(opts.startZ) ? opts.startZ : opts.zUp ? 0 : null;
   for (const { L, moves } of job.layers) {
     if (!moves.length) continue;
     note(`${L.name}: ${L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score'}, ${L.speed} mm/min, ${L.power}%, ${L.passes} pass${L.passes > 1 ? 'es' : ''}`);
