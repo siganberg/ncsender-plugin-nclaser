@@ -587,7 +587,7 @@ export function mountApp(root, host) {
     return `
       <div class="ncl-col ncl-grow">
         <div class="ncl-card">
-          <div class="ncl-row"><div><div class="ncl-label">Material</div><div class="ncl-row-sub">Sets speed, power and passes for the layers that follow it (each layer’s menu)</div></div>
+          <div class="ncl-row"><div><div class="ncl-label">Material</div><div class="ncl-row-sub">Sets speed, power and passes for the layers that follow it</div></div>
             <button class="ncl-btn muted ncl-btn-sm" type="button" data-act="test" data-from="material">${ICONS.grid}<span>Calibrate</span></button></div>
           ${ownMaterials().length ? `<div class="ncl-row-sub">Your presets${whichLaser()}, from Calibrate</div>${materialButtons(ownMaterials(), 'fit')}
             <div class="ncl-row-sub">Starting points</div>` : '<div class="ncl-row-sub">Starting points only: Calibrate finds the settings for your laser.</div>'}
@@ -685,7 +685,7 @@ export function mountApp(root, host) {
       <div class="ncl-layer ${S.focus === L.id ? 'focus' : ''} ${L.mode === 'Off' ? 'off' : ''}" style="--lc:${L.show}" data-focus="${L.id}">
         <div class="ncl-layer-head">
           <div class="ncl-layer-sw">${L.mode === 'Fill' ? ICONS.fill : L.mode === 'Off' ? ICONS.off : ICONS.line}</div>
-          <div style="min-width:0"><div class="ncl-layer-name">${esc(L.name)}</div><div class="ncl-row-sub">${describe(L)} · ${role}</div></div>
+          <div class="ncl-layer-title" title="${esc(L.name)}: ${esc(describe(L))} · ${esc(role)}"><div class="ncl-layer-name">${esc(L.name)}</div><div class="ncl-row-sub">${describe(L)} · ${role}</div></div>
           ${L.mode === 'Off' ? '' : layerMatMenu(L)}
           <div class="ncl-seg">${modes.map(([t, m, r]) => `<button type="button" class="${m === L.mode && (!r || r === lineRole) ? 'sel' : ''}" data-mode="${m}"${r ? ` data-role="${r}"` : ''} data-layer="${L.id}">${t}</button>`).join('')}</div>
         </div>
@@ -694,7 +694,7 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), at('speed'), speedOut(L.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: S.units === 'in' ? 1 : 10 })}
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
-          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="0.1" value="${L.power}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
+          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="any" value="${L.power}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
         </div>${L.mode === 'Line' && L.role === 'cut' && L.closed ? tabsCard(L, at) : ''}${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
       </div>`;
   }
