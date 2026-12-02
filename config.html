@@ -222,7 +222,7 @@
   .ncl-layer.off { opacity: .6; }
   .ncl-layer-head { display: flex; align-items: center; gap: 12px; }
   /* a layer's settings: the Material card's, or one preset of its own */
-  .ncl-wrapper select.ncl-lmat { min-width: 0; max-width: 220px; min-height: 40px; padding: 8px 32px 8px 10px !important; border-radius: 10px !important; border: 1px solid var(--color-border) !important; background-color: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 13px !important; font-weight: 600; text-overflow: ellipsis; }
+  .ncl-wrapper select.ncl-lmat { min-width: 0; max-width: 260px; min-height: 40px; padding: 8px 32px 8px 10px !important; border-radius: 10px !important; border: 1px solid var(--color-border) !important; background-color: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 13px !important; font-weight: 600; text-overflow: ellipsis; }
   .ncl-wrapper select.ncl-lmat.own { border-color: var(--color-accent) !important; }
   .ncl-layer-sw { width: 34px; height: 34px; border-radius: 10px; background: var(--lc); display: flex; align-items: center; justify-content: center; color: #fff; flex-shrink: 0; }
   .ncl-layer-name { font-weight: 600; }
@@ -331,7 +331,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx69hiwr';
+  var BUILD = '0.1.0-mx6ak19g';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

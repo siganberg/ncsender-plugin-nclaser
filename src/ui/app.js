@@ -562,7 +562,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-side ncl-picture">
         <div class="ncl-card ncl-viewcard">
           <div class="ncl-view"><svg data-art></svg>
-            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode === 'Line' ? (focusL.role === 'cut' ? 'Cut' : 'Score') : focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap one to pick it out'}</span></div></div>
+            <div class="ncl-ov tl"><span class="ncl-tag">${focusL ? `<span class="ncl-sw" style="background:${focusL.show}"></span>${esc(focusL.name)} · ${focusL.mode === 'Line' ? (focusL.role === 'cut' ? 'Cut' : 'Score') : focusL.mode === 'Fill' ? 'Engrave' : focusL.mode}<button class="ncl-tag-btn" type="button" data-act="alllayers">Show all</button>` : 'All layers · tap one to pick it out'}</span></div></div>
           <div class="ncl-order"><span class="ncl-label">Burn order</span>${N.burnOrder(S.layers).map((L, i) => `${i ? '<span aria-hidden="true">→</span>' : ''}<span class="ncl-chip"><span class="ncl-sw" style="background:${L.show}"></span>${esc(L.name)}</span>`).join('')}</div>
         </div>
         ${laserCard()}
@@ -605,7 +605,7 @@ export function mountApp(root, host) {
   // a preset or starting point of its own, kept when the card changes
   function layerMatMenu(L) {
     const own = ownMaterials(), cur = L.matId && materials().some((m) => m.id === L.matId) ? L.matId : '';
-    const opt = (m) => `<option value="${esc(m.id)}"${m.id === cur ? ' selected' : ''}>${esc(materialName(m))}${m.sub && m.preset ? ` (${esc(m.sub)})` : ''}</option>`;
+    const opt = (m) => `<option value="${esc(m.id)}"${m.id === cur ? ' selected' : ''}>${esc(materialName(m))}${m.preset ? ' (preset)' : ''}</option>`;
     return `<select class="ncl-lmat${cur ? ' own' : ''}" data-lmat="${L.id}" aria-label="${esc(L.name)} settings" title="Where this layer's speed, power and passes come from">
       <option value=""${cur ? '' : ' selected'}>Material: ${esc(materialName(mat()))}</option>
       ${own.length ? `<optgroup label="Your presets">${own.map(opt).join('')}</optgroup>` : ''}
@@ -632,7 +632,8 @@ export function mountApp(root, host) {
     // Line burns as a score or a cut: the file's guess (a layer named cut,
     // a red one) picked first, changed here
     const lineRole = L.role === 'cut' ? 'cut' : 'score';
-    const modes = [...(L.closed ? [['Fill', 'Fill']] : []), ['Score', 'Line', 'score'], ['Cut', 'Line', 'cut'], ['Off', 'Off']];
+    // shown as Engrave (as Calibrate and the presets say); the mode stays 'Fill'
+    const modes = [...(L.closed ? [['Engrave', 'Fill']] : []), ['Score', 'Line', 'score'], ['Cut', 'Line', 'cut'], ['Off', 'Off']];
     const role = L.mode === 'Fill' ? 'engrave the area' : L.mode === 'Off' ? 'skipped' : L.role === 'cut' ? 'cut through, inside shapes first' : 'follow the lines';
     const at = (key) => `data-layer="${L.id}" data-k="${key}"`;
     const fill = L.mode === 'Fill' ? `
