@@ -59,6 +59,8 @@
   .ncl-back { padding: 12px 22px !important; border: 0 !important; border-radius: 10px !important; background: var(--color-surface-muted) !important; color: var(--color-text-primary) !important; font-weight: 600 !important; font-size: 14px !important; }
   .ncl-next { padding: 12px 24px !important; border: 0 !important; border-radius: 10px !important; background: var(--color-accent) !important; color: #fff !important; font-weight: 700 !important; font-size: 14px !important; display: flex; align-items: center; gap: 8px; }
   /* Save to File Manager, beside Load (as QuickCut's) */
+  /* Calibrate's Frame beside Start from: Hold to frame fits in portrait */
+  .ncl-btn.ncl-frame-sm { padding: 11px 12px !important; gap: 6px; }
   .ncl-save-sw { display: inline-flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--color-text-secondary); white-space: nowrap; cursor: pointer; }
   .ncl-foot-note { flex: 1; text-align: right; font-size: 13px; color: var(--color-text-secondary); }
 
@@ -333,7 +335,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx6aukzv';
+  var BUILD = '0.1.0-mx6axk2m';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

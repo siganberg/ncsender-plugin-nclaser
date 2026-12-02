@@ -1009,7 +1009,7 @@ export function mountApp(root, host) {
           <div class="ncl-label">Start from</div>
           <div class="ncl-start-row">
             <div class="ncl-seg">${[['laser', 'Laser position'], ['zero', 'Work zero']].map(([k, t]) => `<button type="button" class="${S.t.origin === k ? 'sel' : ''}" data-torigin="${k}">${t}</button>`).join('')}</div>
-            <button class="ncl-btn muted" type="button" data-act="frame"${frameFires() ? ` data-hold title="Hold for a second: framing fires the laser at ${framePct()}%"` : ''} ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : frameFires() ? 'Hold to frame' : 'Frame'}</span></button>
+            <button class="ncl-btn muted ncl-frame-sm" type="button" data-act="frame"${frameFires() ? ` data-hold title="Hold for a second: framing fires the laser at ${framePct()}%"` : ''} ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : frameFires() ? 'Hold to frame' : 'Frame'}</span></button>
           </div>
           <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? (ladderAbs() ? `With Z0 at the stock top, it goes to Z ${zLabel(S.t.ops.focus.zFrom)} ${U()} there first.` : 'Put the laser at Z0 over the scrap first.') : testHeights(op)}</div>
         </div>
