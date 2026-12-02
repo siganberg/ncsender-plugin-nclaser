@@ -47,3 +47,14 @@ test('readBurn: shapes with transforms, curves and several contours; layers by n
   await assert.rejects(N.readBurn(zip('other.json', '{}')), /no burncraft.json/);
   await assert.rejects(N.readBurn(new Uint8Array([1, 2, 3])), /not a zip/);
 });
+
+test('readBurn: BurnCraft burn order and skipped live text', async () => {
+  const doc = { project: {
+    shapes: [sq(0, 0, 50, 0), sq(20, 20, 5, 1), sq(30, 30, 5, 2), { layer: 2, type: 'text', text: '2027', font: 'Arial', transform: [1, 0, 0, 1, 0, 0] }],
+    layers: [L(0, 'cut outer', 'Line', { priority: 2 }), L(1, 'cut inside', 'Line', { priority: 0 }), L(2, 'cut name', 'Line', { priority: 1 })] } };
+  const r = await N.readBurn(zip('burncraft.json', JSON.stringify(doc)));
+  assert.deepEqual(r.skipped, { text: 1 });
+  const layers = N.buildLayers(r.shapes);
+  for (const Ly of layers) Ly.burn = r.layers.find((f) => f.color === Ly.color).order;
+  assert.deepEqual(N.burnOrder(layers).map((x) => x.name), ['cut inside', 'cut name', 'cut outer']);
+});

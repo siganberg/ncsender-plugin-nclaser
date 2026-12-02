@@ -184,6 +184,8 @@ export function mountApp(root, host) {
         L.mode = fl.mode === 'Fill' && !L.closed ? 'Line' : fl.mode;
         if (fl.mode !== 'Fill') L.role = fl.role;
         if (fl.tabs) L.tabs = { ...fl.tabs };
+        // burned in BurnCraft's order (its layer priority), as set there
+        L.burn = fl.order;
       }
       if (last?.layers) for (const L of S.layers) { const o = last.layers.find((x) => x.color === L.color); if (o) Object.assign(L, pick(o)); }
       else {
@@ -468,7 +470,7 @@ export function mountApp(root, host) {
     const i = S.info, [w, h] = artSize();
     const skipped = Object.entries(i.skipped).filter(([k]) => k !== 'background');
     const skippedText = skipped.map(([k, v]) => `${v} ${k === 'text' ? `text item${v > 1 ? 's' : ''}` : k === 'image' ? `image${v > 1 ? 's' : ''}` : k}`).join(', ');
-    const kind = { dxf: 'DXF', svg: 'SVG', pdf: 'PDF', ai: 'AI' }[i.ext];
+    const kind = { dxf: 'DXF', svg: 'SVG', pdf: 'PDF', ai: 'AI', burn: 'BURN' }[i.ext];
     return `
       <div class="ncl-col ncl-side">
         <div class="ncl-card">
@@ -490,7 +492,7 @@ export function mountApp(root, host) {
               <span class="ncl-chip">${L.mode === 'Fill' ? 'Engrave' : L.role === 'cut' ? 'Cut' : 'Score'}</span></div>`).join('')}
           </div>
           ${i.joined ? hint('good', ICONS.ok, `Joined ${i.joined} loose line${i.joined > 1 ? 's' : ''} into ${i.joined > 1 ? 'shapes' : 'a shape'}.`) : ''}
-          ${skipped.length ? hint('', ICONS.info, `Left out: ${esc(skippedText)}. Convert text to curves (outlines) before exporting.`) : ''}
+          ${skipped.length ? hint('', ICONS.info, `Left out: ${esc(skippedText)}. ${i.ext === 'burn' ? 'In BurnCraft, convert text to paths and save again.' : 'Convert text to curves (outlines) before exporting.'}`) : ''}
           ${err}
         </div>
       </div>

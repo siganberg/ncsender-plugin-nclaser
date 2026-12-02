@@ -72,7 +72,7 @@ export function burnShapePaths(shape) {
   return paths;
 }
 
-// bytes: the .burn file. Returns { shapes, units: 'mm', layers }: shapes as
+// bytes: the .burn file. Returns { shapes, units: 'mm', layers, skipped }: shapes as
 // the other readers' ({ pts, closed, color, layer }); layers by colour with
 // BurnCraft's name, what it does and its settings (taken only when asked).
 export async function readBurn(bytes) {
@@ -85,8 +85,12 @@ export async function readBurn(bytes) {
   const names = new Map();
   for (const L of byIndex.values()) names.set(L.name, (names.get(L.name) || 0) + 1);
   const nameOf = (i) => { const L = byIndex.get(i), cn = `C${String(i).padStart(2, '0')}`; if (!L || !L.name) return cn; return names.get(L.name) > 1 && L.name !== cn ? `${L.name} ${cn}` : L.name; };
-  const shapes = [];
-  for (const s of pr.shapes) for (const p of burnShapePaths(s)) shapes.push({ ...p, color: burnColor(s.layer), layer: nameOf(s.layer) });
+  const shapes = [], skipped = {};
+  for (const s of pr.shapes) {
+    // live text (font and words, no outlines) and anything else without points
+    if (!Array.isArray(s.points) || !Array.isArray(s.segments)) { const k = s.type === 'text' ? 'text' : String(s.type || 'object'); skipped[k] = (skipped[k] || 0) + 1; continue; }
+    for (const p of burnShapePaths(s)) shapes.push({ ...p, color: burnColor(s.layer), layer: nameOf(s.layer) });
+  }
   const used = new Set(pr.shapes.map((s) => s.layer));
   const layers = [...used].map((i) => {
     const L = byIndex.get(i) || {}, num = (v) => (Number.isFinite(+v) ? +v : null);
@@ -97,7 +101,9 @@ export async function readBurn(bytes) {
       speed: num(L.speed), power: num(L.max_power), passes: num(L.passes), interval: num(L.interval), angle: num(L.angle),
       bidir: typeof L.bidirectional === 'boolean' ? L.bidirectional : null,
       tabs: L.tabs && L.tabs.on ? { on: true, count: num(L.tabs.count) || 4, width: num(L.tabs.width) || 2 } : null,
+      // BurnCraft's burn order (its layer priority), else the layer number
+      order: num(L.priority) ?? i,
     };
   });
-  return { shapes, units: 'mm', layers };
+  return { shapes, units: 'mm', layers, skipped };
 }
