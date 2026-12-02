@@ -9,6 +9,7 @@
 const PALETTE = ['#000000', '#0000ff', '#ff0000', '#00e000', '#d0d000', '#ff8000', '#00e0e0', '#ff00ff', '#b4b4b4', '#0000a0',
   '#a00000', '#00a000', '#a0a000', '#c08000', '#00a0ff', '#a000a0', '#808080', '#7d87b9', '#bb7784', '#4a6fe3',
   '#d33f6a', '#8cd78f', '#f0b98d', '#f6c4e1', '#fe7008', '#9b6bf2', '#2e8b57', '#8b4513', '#4682b4', '#c71585'];
+const ENGRAVE_WORD = /engrav|fill|raster|shade|image/i;
 export const burnColor = (i) => PALETTE[((i % PALETTE.length) + PALETTE.length) % PALETTE.length];
 
 // The one file we need from a zip: stored or deflated (the browser's and
@@ -123,8 +124,10 @@ export async function readBurn(bytes) {
     const L = byIndex.get(i) || {}, num = (v) => (Number.isFinite(+v) ? +v : null);
     return {
       color: burnColor(i), name: nameOf(i), index: i,
-      mode: L.output === false ? 'Off' : L.mode === 'Fill' ? 'Fill' : 'Line',
-      role: L.mode === 'Fill' ? 'fill' : /cut|through|outline|contour/i.test(L.name || '') ? 'cut' : 'score',
+      // the name wins over BurnCraft's Line/Fill: a layer named engrave is
+      // engraved (ncLaser keeps Line where its shapes can't be filled)
+      mode: L.output === false ? 'Off' : L.mode === 'Fill' || ENGRAVE_WORD.test(L.name || '') ? 'Fill' : 'Line',
+      role: L.mode === 'Fill' || ENGRAVE_WORD.test(L.name || '') ? 'fill' : /cut|through|outline|contour|(^|[^a-z])tabs?([^a-z]|$)/i.test(L.name || '') ? 'cut' : 'score',
       speed: num(L.speed), power: num(L.max_power), passes: num(L.passes), interval: num(L.interval), angle: num(L.angle),
       bidir: typeof L.bidirectional === 'boolean' ? L.bidirectional : null,
       tabs: L.tabs && L.tabs.on ? { on: true, count: num(L.tabs.count) || 4, width: num(L.tabs.width) || 2 } : null,

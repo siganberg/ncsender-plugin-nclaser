@@ -185,7 +185,8 @@ export function mountApp(root, host) {
         const fl = fileLayer(L);
         if (!fl) continue;
         L.mode = fl.mode === 'Fill' && !L.closed ? 'Line' : fl.mode;
-        if (fl.mode !== 'Fill') L.role = fl.role;
+        // an engrave layer of open lines can't be filled: scored instead
+        if (fl.mode !== 'Fill') L.role = fl.role; else if (L.mode === 'Line') L.role = 'score';
         if (fl.tabs) L.tabs = { ...fl.tabs };
         // burned in BurnCraft's order (its layer priority), as set there
         L.burn = fl.order;

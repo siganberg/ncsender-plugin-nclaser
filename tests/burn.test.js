@@ -73,3 +73,9 @@ test('readBurn: a shape listed out of order comes back whole; specks are dropped
   assert.equal(d.dropped, 1);
   assert.equal(N.joinPaths(d.shapes).joined, 0, 'nothing left for the general joiner');
 });
+
+test('readBurn: a layer named engrave is engraved even when BurnCraft has it as Line', async () => {
+  const doc = { project: { shapes: [sq(0, 0, 10, 7)], layers: [L(7, 'engrave year duplicate path', 'Line')] } };
+  const r = await N.readBurn(zip('burncraft.json', JSON.stringify(doc)));
+  assert.deepEqual([r.layers[0].mode, r.layers[0].role], ['Fill', 'fill']);
+});
