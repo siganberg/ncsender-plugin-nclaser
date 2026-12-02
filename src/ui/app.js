@@ -223,6 +223,10 @@ export function mountApp(root, host) {
   // The focus height the focus ladder found (ncLaser's settings, per laser)
   // is used while its switch is on
   const laserKey = () => S.laserId || 'laser';
+  // Frame power (%), per laser in ncLaser's settings: 0 frames with the beam off
+  const FRAME_MAX = 10;
+  const framePct = () => { const v = S.own?.framePower?.[laserKey()]; return Number.isFinite(v) ? v : 1; };
+  const frameBeamNote = () => (S.m.laserMode === false || framePct() <= 0 ? 'with the beam off' : `with the beam at ${framePct()}%`);
   const ownFocus = () => {
     const f = S.own?.focus || {}, z = f[laserKey()];
     if (Number.isFinite(z)) return z;
@@ -556,6 +560,8 @@ export function mountApp(root, host) {
       <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${S.air ? airSub() : 'Off'}</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
       ${S.air && airChoices().length > 1 ? `<div class="ncl-seg ncl-air-seg" role="group" aria-label="Air assist output">${airChoices().map((c) => `<button type="button" class="${c.id === airPick()?.id ? 'sel' : ''}" data-airout="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : ''}
+      <div class="ncl-row"><div><div class="ncl-row-title">Frame power</div><div class="ncl-row-sub">% of full power while framing; 0 frames with the beam off</div></div>
+        ${numField('Frame power', '%', 'data-own="framePower"', framePct(), null, { step: 0.5, min: 0, max: FRAME_MAX }).replace(/<label>.*?<\/label>/, '')}</div>
       ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${focusOn()}" aria-label="Go to the focus height first" data-act="focuson"></button></div>` : ''}
     </div>`;
@@ -638,7 +644,7 @@ export function mountApp(root, host) {
           </div>
         </div>
         <div class="ncl-card ncl-wide">
-          <div><div class="ncl-row-title">Frame the job</div><div class="ncl-row-sub">${S.m.laserMode === false ? 'Moves the head around the outline with the beam off, so you can check it fits the material.' : 'Traces the outline with the beam at 1% so you can check it fits the material.'}</div></div>
+          <div><div class="ncl-row-title">Frame the job</div><div class="ncl-row-sub">Moves the head around the outline ${frameBeamNote()} (Frame power, in the laser card), so you can check it fits the material.</div></div>
           <button class="ncl-btn ${S.framing ? 'run' : ''}" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
           ${!S.m.connected ? '<div class="ncl-row-sub">Connect to the machine to frame.</div>' : ''}
         </div>
@@ -1560,6 +1566,12 @@ export function mountApp(root, host) {
     t.removeAttribute('aria-invalid');
     if (t.dataset.t) return testField(t, v);
     if (t.dataset.save) return saveField(t, v);
+    if (t.dataset.own === 'framePower') {
+      const pct = Math.max(0, Math.min(FRAME_MAX, Math.round(v * 10) / 10));
+      t.value = pct;
+      if (pct === framePct()) return;
+      return saveOwnPoint('framePower', pct).then(() => render(), (e) => flash(`Couldn’t save the frame power: ${e.message}`));
+    }
     if (t.dataset.k) {
       const L = layerById(t.dataset.layer);
       if (t.dataset.k === 'speed') L.speed = Math.max(1, speedIn(v));
@@ -1691,7 +1703,7 @@ export function mountApp(root, host) {
     const block = laserBlock();
     if (block) { render(); return flash(block); }
     const sure = S.machine && (S.machine.spindles.length < 2 || N.laser.laserSelected(S.machine, S.ncs, S.m.raw) === true);
-    const beam = S.m.laserMode && sure ? Math.max(1, sAt(1)) : 0;
+    const beam = S.m.laserMode && sure && framePct() > 0 ? sAt(framePct()) : 0;
     const back = ['laser', 'cross'].includes(S.view === 'test' ? S.t.origin : S.place.origin) && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : null;
     S.framing = true; render(); watchMachine(true);
     try {
