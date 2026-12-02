@@ -190,6 +190,8 @@ export function mountApp(root, host) {
         // inch users: line spacing and overscan in round inches
         if (S.units === 'in') for (const L of S.layers) { L.interval = 0.004 * 25.4; L.overscan = 0.1 * 25.4; }
         applyMat(S.layers);
+        // a layer named with tabs (cut tabs) leaves them
+        for (const L of S.layers) if (N.TAB_WORD.test(L.name) && L.mode === 'Line' && L.closed && !L.tabs) { L.role = 'cut'; L.tabs = { on: true, count: 4, width: 2 }; }
         for (const L of S.layers) if (L.tabs?.on && !Number.isFinite(L.tabs.power)) L.tabs.power = tabPowerFor(L);
       }
       if (last) {

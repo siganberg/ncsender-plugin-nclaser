@@ -32,9 +32,11 @@ export function displayColor(hex) {
   return hex;
 }
 
+// "tab" or "tabs" as a word in a layer's name (cut tabs, C02_tab), not table
+export const TAB_WORD = /(^|[^a-z])tabs?([^a-z]|$)/i;
 function roleFor(name, hex, shapes) {
   const n = name.toLowerCase();
-  if (/cut|outline|through|contour/.test(n)) return 'cut';
+  if (/cut|outline|through|contour/.test(n) || TAB_WORD.test(n)) return 'cut';
   if (/engrave|fill|shade|raster|image/.test(n)) return 'fill';
   if (/score|line|mark|etch|vector/.test(n)) return 'score';
   const [r, g, b] = rgb(hex);

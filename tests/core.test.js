@@ -170,3 +170,10 @@ test('plan: a layer faster than the machine runs at its top speed', () => {
   const fs = j.layers[0].moves.filter((m) => !m.r).map((m) => m.f);
   assert.ok(fs.length && fs.every((f) => f === 8000), JSON.stringify(fs));
 });
+
+test('a layer named with tabs is a cut; table is not', () => {
+  const sq = (layer, color) => ({ pts: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], closed: true, color, layer });
+  const L = N.buildLayers([sq('cut tabs', '#123456'), sq('C02_tab', '#223344'), sq('Tabs', '#333333'), sq('table top', '#444444')]);
+  assert.deepEqual(L.map((x) => [x.name, x.role]), [['cut tabs', 'cut'], ['C02_tab', 'cut'], ['Tabs', 'cut'], ['table top', 'score']]);
+  assert.ok(N.TAB_WORD.test('tab') && !N.TAB_WORD.test('stable') && !N.TAB_WORD.test('table'));
+});
