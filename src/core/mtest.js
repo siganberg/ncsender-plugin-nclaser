@@ -20,7 +20,7 @@ export const TEST_DEFAULTS = {
   // cut-through: one power, passes across
   through: { power: 100, passFrom: 1, passTo: 4, sFrom: 100, sTo: 800, rows: 4 },
   // the focus ladder: from Z0 up by zStep, lines of `length`
-  focus: { zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40 },
+  focus: { zFrom: 0, zStep: 0.5, lines: 9, power: 20, speed: 1500, length: 40 },
 };
 
 // n values from a to b, evenly spaced, rounded to `step`
@@ -144,11 +144,12 @@ export function materialTest(p) {
 // and the rungs burn lowest first, so the head only ever moves up, away from
 // the material. Labels burn at their rung's height.
 // p: { zs: [work Z, mm], length, spacing, power, speed, textH, zText (mm ->
-//   label), labels }. Returns { art, layers, cells (rungs: { r, z, x, y, w,
+//   label), labels, absolute (heights from a Lowest Z other than 0: work Z,
+//   below Z0 too; else only Z0 and up, climbed from where the head is) }. Returns { art, layers, cells (rungs: { r, z, x, y, w,
 //   h }), size, zs }.
 export function focusLadder(p) {
   const pad = 2, zt = p.zText || ((z) => String(Math.round(z * 100) / 100));
-  const zs = [...new Set(p.zs.filter((z) => Number.isFinite(z) && z >= 0))].sort((a, b) => a - b);
+  const zs = [...new Set(p.zs.filter((z) => Number.isFinite(z) && (p.absolute || z >= 0)))].sort((a, b) => a - b);
   const spacing = Math.max(p.spacing, 1), h = Math.min(p.textH || 3, spacing * 0.7);
   const left = p.labels === false ? 0 : Math.max(...zs.map((z) => textWidth(zt(z), h))) + pad;
   const art = [], layers = [], cells = [];

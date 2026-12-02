@@ -88,7 +88,7 @@ export function gcode(job, opts = {}) {
   if (cutOff) {
     note(`Cut focus: cuts burn at Z${f3(baseZ + cutOff)}, ${f3(Math.abs(cutOff))} mm ${cutOff < 0 ? 'lower' : 'higher'} than the rest (Z${f3(baseZ)}).`);
     if (!Number.isFinite(startZ)) note('Start with the laser at Z0: the heights are measured from there.');
-    if (baseZ + cutOff < 0) note('Cuts go below Z0: Z0 must be the laser in focus on the stock, not touching it.');
+    if (!Number.isFinite(opts.focusZ) && baseZ + cutOff < 0) note('Cuts go below Z0: Z0 must be the laser in focus on the stock, not touching it.');
   }
   // a layer's own z (the focus ladder), else the cut focus for cuts
   const zFor = (L) => (Number.isFinite(L.z) ? L.z : !cutOff ? null : L.role === 'cut' && L.mode !== 'Fill' ? baseZ + cutOff : baseZ);

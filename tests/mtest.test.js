@@ -226,3 +226,16 @@ test('cut focus: cut cells burn lower than the labels, from the focus height or 
   const e = grid('engrave'), ej = N.plan(e.art, e.layers, { anchor: 6, ax: 0, ay: 0 });
   assert.ok(zAt(N.gcode(ej, { sMax: 1000, focusZ: 10, cutOffset: -4 })).every((z) => z === 10), 'engraving stays at the focus height');
 });
+
+test('focus ladder from a Lowest Z: absolute heights, below Z0 too, still lowest first', () => {
+  const zs = [-9, -8.5, -8, -7.5, -7, -6.5, -6, -5.5, -5];
+  const t = N.focusLadder({ zs, length: 20, spacing: 4, power: 10, speed: 1000, absolute: true });
+  assert.deepEqual(t.zs, zs, 'negative heights kept');
+  const g = N.gcode(N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 }), { sMax: 1000 });
+  const moves = g.split('\n').filter((l) => /^G0 Z|^G91/.test(l));
+  assert.deepEqual(moves, zs.map((z) => `G0 Z${z} S0`), 'absolute moves, one per line, going up');
+  assert.ok(g.indexOf('G0 Z-9 S0') < g.search(/^G1 /m), 'at the lowest height before burning');
+  assert.ok(!/Cuts go below Z0/.test(g));
+  const focused = N.gcode(N.plan(grid('cut').art, grid('cut').layers, { anchor: 6, ax: 0, ay: 0 }), { sMax: 1000, focusZ: -7, cutOffset: -4 });
+  assert.ok(/G0 Z-11 S0/.test(focused) && !/Cuts go below Z0/.test(focused), 'a saved focus height: no Z0 warning');
+});
