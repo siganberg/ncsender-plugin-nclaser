@@ -268,3 +268,17 @@ test('engrave rows: each scan line crosses the whole row, power cell to cell, be
   const leadIns = rows[0].moves.filter((m) => m.r).length;
   assert.equal(leadIns, job.layers[0].moves.filter((m) => m.r).length);
 });
+
+test('engrave cells can be wider than tall: rows closer, fewer scan lines', () => {
+  const sq = grid('engrave', { interval: 0.5 }), flat = grid('engrave', { interval: 0.5, cellH: 4 });
+  const at = (t, r, c) => t.cells.find((x) => x.r === r && x.c === c);
+  assert.equal(at(flat, 1, 0).y - at(flat, 0, 0).y, 6, 'height + gap');
+  assert.equal(at(flat, 0, 1).x - at(flat, 0, 0).x, 12, 'width + gap as before');
+  assert.deepEqual([at(flat, 0, 0).w, at(flat, 0, 0).h], [10, 4]);
+  const ys = (t) => t.art.filter((a) => a.closed).map((a) => Math.max(...a.pts.map((q) => q[1])) - Math.min(...a.pts.map((q) => q[1])));
+  assert.ok(ys(flat).every((h) => Math.abs(h - 4) < 1e-9));
+  const lines = (t) => N.plan(t.art, t.layers.filter((L) => L.id !== 'TL'), { anchor: 6, ax: 0, ay: 0 }).layers.reduce((n, { moves }) => n + moves.filter((m) => m.r).length, 0);
+  assert.ok(lines(flat) < lines(sq) / 2, `${lines(flat)} vs ${lines(sq)} scan lines`);
+  const b = N.bounds(flat.art);
+  assert.ok(Math.abs(b.x0) < 1e-9 && Math.abs(b.y0) < 1e-9 && Math.abs(flat.size[1] - b.h) < 1e-9, 'labels fit, corner at 0');
+});

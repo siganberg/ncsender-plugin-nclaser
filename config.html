@@ -198,6 +198,8 @@
   .ncl-start-row .ncl-seg { flex: 1; }
   .ncl-start-row .ncl-btn { flex: 0 0 auto; }
   .ncl-duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  /* the engrave test's cells: three across where the card is wide (landscape) */
+  @media (orientation: landscape) { .ncl-duo.ncl-cells3 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
   .ncl-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
   .ncl-side.ncl-test-side { width: 480px; }
   .ncl-text { font-family: inherit !important; }
@@ -323,7 +325,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx66euxk';
+  var BUILD = '0.1.0-mx66pto3';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

@@ -68,20 +68,21 @@ export function refineGrid(op, o, grid, cell, maxFeed = null) {
   return n;
 }
 
-const square = (x, y, w) => [[x, y], [x + w, y], [x + w, y + w], [x, y + w], [x, y]];
+const square = (x, y, w, h = w) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
 const LABELS = '#010101';
 // Scored and cut cells need a gap: at 0 they share edges, burned twice at
 // two settings
 export const minGap = (op) => (op === 'engrave' || op === 'focus' ? 0 : 1);
 export const cellColor = (r, c) => '#c' + ((r * 16 + c) & 0xfffff).toString(16).padStart(5, '0');
 
-// p: { op, powers: [%], speeds: [mm/min], cell, gap, interval, passes,
+// p: { op, powers: [%], speeds: [mm/min], cell (width), cellH (height, else
+//   square), gap, interval, passes,
 //   textH (3), labelPower (%), labelSpeed (mm/min), speedText (mm/min ->
 //   label) }. Returns { art, layers, cells: [{ r, c, power, speed, x, y, w,
 //   color }], size: [w, h] }.
 export function materialTest(p) {
   const gap = Math.max(minGap(p.op), p.gap || 0);
-  const h = p.textH || 3, pad = 2, cell = p.cell, step = cell + gap;
+  const h = p.textH || 3, pad = 2, cell = p.cell, cellH = p.cellH > 0 ? p.cellH : cell, step = cell + gap, stepY = cellH + gap;
   const st = p.speedText || ((s) => String(Math.round(s)));
   const left = Math.max(...p.speeds.map((s) => textWidth(st(s), h))) + pad;
   const art = [], layers = [], cells = [];
@@ -106,9 +107,9 @@ export function materialTest(p) {
       rowsDone.add(r);
       const color = cellColor(r, 0), name = `${st(speed)}: ${cols.map((col) => `${col.power}%`).join(' ')}`;
       cols.forEach((col, cc) => {
-        const x = left + cc * step, y = r * step;
-        cells.push({ r, c: cc, power: col.power, speed, passes: col.passes, x, y, w: cell, color: cellColor(r, cc) });
-        art.push({ pts: square(x, y, cell), closed: true, color, layer: name, filled: true, power: col.power });
+        const x = left + cc * step, y = r * stepY;
+        cells.push({ r, c: cc, power: col.power, speed, passes: col.passes, x, y, w: cell, h: cellH, color: cellColor(r, cc) });
+        art.push({ pts: square(x, y, cell, cellH), closed: true, color, layer: name, filled: true, power: col.power });
       });
       layers.push({
         id: `T${r}`, color, show: color, name, role, test: true, mode: 'Fill', shapes: cols.length, closed: cols.length,
@@ -118,10 +119,10 @@ export function materialTest(p) {
       return;
     }
     {
-      const x = left + c * step, y = r * step, color = cellColor(r, c);
+      const x = left + c * step, y = r * stepY, color = cellColor(r, c);
       const name = `${power}% at ${st(speed)}${p.passesList ? ` x${passes}` : ''}`;
-      cells.push({ r, c, power, speed, passes, x, y, w: cell, color });
-      art.push({ pts: square(x, y, cell), closed: true, color, layer: name, filled: p.op === 'engrave' });
+      cells.push({ r, c, power, speed, passes, x, y, w: cell, h: cellH, color });
+      art.push({ pts: square(x, y, cell, cellH), closed: true, color, layer: name, filled: p.op === 'engrave' });
       layers.push({
         id: `T${r}-${c}`, color, show: color, name, role, test: true,
         mode: p.op === 'engrave' ? 'Fill' : 'Line', shapes: 1, closed: 1,
@@ -135,9 +136,10 @@ export function materialTest(p) {
   const labels = [];
   p.speeds.forEach((s, r) => {
     const t = st(s);
-    labels.push(...textStrokes(t, left - pad - textWidth(t, h), r * step + cell / 2 - h / 2, h));
+    const hr = Math.min(h, cellH * 0.8);
+    labels.push(...textStrokes(t, left - pad - textWidth(t, hr), r * stepY + cellH / 2 - hr / 2, hr));
   });
-  const top = p.speeds.length * step - gap + pad;
+  const top = p.speeds.length * stepY - gap + pad;
   const widest = Math.max(...cols.map((col) => textWidth(col.label, 1)));
   const hp = Math.min(h, (step - 1) / widest);
   cols.forEach(({ label: t }, c) => {

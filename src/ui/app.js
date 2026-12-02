@@ -125,7 +125,7 @@ export function mountApp(root, host) {
     }
     if (lastTest?.ops) {
       for (const k of Object.keys(S.t.ops)) if (lastTest.ops[k]) Object.assign(S.t.ops[k], lastTest.ops[k]);
-      for (const k of ['op', 'material', 'cell', 'gap', 'interval', 'labels', 'origin']) if (lastTest[k] != null) S.t[k] = lastTest[k];
+      for (const k of ['op', 'material', 'cell', 'cellH', 'gap', 'interval', 'labels', 'origin']) if (lastTest[k] != null) S.t[k] = lastTest[k];
     }
     // Back on Calibrate if it was open when ncLaser closed (its op from 'test')
     const resume = await store.load('resume');
@@ -757,6 +757,8 @@ export function mountApp(root, host) {
   // A ladder from Z0 climbs from where the head is (relative moves); one from
   // another Lowest Z (a focus known to be near -7, say) goes to its heights
   const ladderAbs = () => !!S.t.ops.focus.zFrom;
+  // the engrave test's cell height (cell width until typed: square cells)
+  const cellH = () => (S.t.cellH > 0 ? S.t.cellH : S.t.cell);
   const zLabel = (mm) => String(Math.round((S.units === 'in' ? mm / 25.4 : mm) * 1000) / 1000);
   const testTitle = () => { const o = testOp(); return isFocus() ? `focus ladder, Z${zLabel(ladderZs()[0])} up to Z${zLabel(ladderZs().at(-1))} ${U()}, ${o.lines} lines` : isThrough() ? `cut-through test, ${o.power}%, passes ${Math.min(o.passFrom, o.passTo)} to ${Math.max(o.passFrom, o.passTo)} x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`
       : `material test, ${S.t.op}, ${o.cols} powers x ${o.rows} speeds${S.t.material ? `, ${S.t.material}` : ''}`; };
@@ -803,7 +805,7 @@ export function mountApp(root, host) {
     if (isFocus()) return buildLadder();
     if (isOffset()) return buildMark();
     const o = testOp(), g = testGrid();
-    const built = N.materialTest({ op: S.t.op, ...g, cell: S.t.cell, gap: S.t.gap, interval: S.t.interval, passes: o.passes, speedText: speedLabel,
+    const built = N.materialTest({ op: S.t.op, ...g, cell: S.t.cell, cellH: S.t.op === 'engrave' ? cellH() : null, gap: S.t.gap, interval: S.t.interval, passes: o.passes, speedText: speedLabel,
       overscanFor: (v) => N.motion.autoOverscan(S.m.motion, v, 0) ?? Math.min(2, S.t.cell / 4) });
     // the preview always shows the labels; Burn labels off leaves them out of the program
     const art = S.t.labels ? built.art : built.art.filter((s) => s.layer !== 'Labels'), layers = S.t.labels ? built.layers : built.layers.filter((L) => L.id !== 'TL');
@@ -836,6 +838,7 @@ export function mountApp(root, host) {
     }
     if (k === 'passes') { o.passes = Math.max(1, Math.min(20, Math.round(v))); if (S.t.save) { S.t.save.passes = o.passes; rememberTest(); return redrawTest(true); } }
     if (k === 'cell') S.t.cell = Math.max(3, Math.min(50, len(v)));
+    if (k === 'cellH') S.t.cellH = Math.max(1, Math.min(50, len(v)));
     if (k === 'gap') S.t.gap = Math.max(N.minGap(S.t.op), Math.min(20, len(v)));
     if (k === 'interval') S.t.interval = Math.max(0.02, len(v));
     if (k === 'mPower' || k === 'mSpeed') {
@@ -875,7 +878,7 @@ export function mountApp(root, host) {
       return redrawTest(false);
     }
     t.value = { tPower: () => o.power, passFrom: () => o.passFrom, passTo: () => o.passTo, pFrom: () => o.pFrom, pTo: () => o.pTo, cols: () => o.cols, rows: () => o.rows, passes: () => o.passes,
-      sFrom: () => speedOut(o.sFrom), sTo: () => speedOut(o.sTo), cell: () => plain(S.t.cell), gap: () => plain(Math.max(N.minGap(S.t.op), S.t.gap)),
+      sFrom: () => speedOut(o.sFrom), sTo: () => speedOut(o.sTo), cell: () => plain(S.t.cell), cellH: () => plain(cellH()), gap: () => plain(Math.max(N.minGap(S.t.op), S.t.gap)),
       interval: () => plain(S.t.interval, S.units === 'in' ? 4 : 2) }[k]();
     const grid = ['pFrom', 'pTo', 'cols', 'sFrom', 'sTo', 'rows', 'tPower', 'passFrom', 'passTo'].includes(k);
     if (grid && S.t.pick) { S.t.pick = null; S.t.save = null; } else if (!grid || !S.t.save) { rememberTest(); return redrawTest(false); }
@@ -984,8 +987,9 @@ export function mountApp(root, host) {
         </div>
         <div class="ncl-card">
           <div class="ncl-label">Cells</div>
-          <div class="ncl-duo">
-            ${numField('Cell size', U(), at('cell'), plain(S.t.cell), 'length', { step: lenStep(1, 0.05), min: lenStep(3, 0.15), max: lenStep(50, 1.95) })}
+          <div class="ncl-duo${op === 'engrave' ? ' ncl-cells3' : ''}">
+            ${numField(op === 'engrave' ? 'Cell width' : 'Cell size', U(), at('cell'), plain(S.t.cell), 'length', { step: lenStep(1, 0.05), min: lenStep(3, 0.15), max: lenStep(50, 1.95) })}
+            ${op === 'engrave' ? numField('Cell height', U(), at('cellH'), plain(cellH()), 'length', { step: lenStep(1, 0.05), min: lenStep(1, 0.04), max: lenStep(50, 1.95) }) : ''}
             ${numField('Gap', U(), at('gap'), plain(Math.max(N.minGap(op), S.t.gap)), 'length', { step: lenStep(1, 0.05), min: N.minGap(op) && lenStep(1, 0.04), max: lenStep(20, 0.75) })}
             ${op === 'engrave' ? numField('Line spacing', U(), at('interval'), plain(S.t.interval, S.units === 'in' ? 4 : 2), 'length', { step: lenStep(0.01, 0.001), min: lenStep(0.02, 0.001) }) : ''}
             ${op === 'through' ? '' : numField('Passes', '', at('passes'), o.passes, null, { step: 1, min: 1, max: 20, integer: true })}
@@ -1252,14 +1256,14 @@ export function mountApp(root, host) {
     for (const c of cells) {
       // darker for more power and slower speed: roughly the energy per length
       const dark = Math.min(1, 0.1 + 0.9 * Math.sqrt(energy(c) / maxE));
-      const y = -(c.y + c.w);
-      if (S.t.op === 'engrave') html += `<rect x="${c.x}" y="${y}" width="${c.w}" height="${c.w}" fill="var(--ncl-burn)" fill-opacity="${(0.12 + dark * 0.85).toFixed(3)}"/>`;
-      else html += `<rect x="${c.x}" y="${y}" width="${c.w}" height="${c.w}" fill="none" stroke="var(--ncl-burn)" stroke-width="${(sw * (0.6 + dark * 3)).toFixed(3)}" stroke-opacity="${(0.35 + dark * 0.65).toFixed(3)}"/>`;
+      const ch = c.h || c.w, y = -(c.y + ch);
+      if (S.t.op === 'engrave') html += `<rect x="${c.x}" y="${y}" width="${c.w}" height="${ch}" fill="var(--ncl-burn)" fill-opacity="${(0.12 + dark * 0.85).toFixed(3)}"/>`;
+      else html += `<rect x="${c.x}" y="${y}" width="${c.w}" height="${ch}" fill="none" stroke="var(--ncl-burn)" stroke-width="${(sw * (0.6 + dark * 3)).toFixed(3)}" stroke-opacity="${(0.35 + dark * 0.65).toFixed(3)}"/>`;
       const on = pick && pick.r === c.r && pick.c === c.c;
-      html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${c.w + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}${isThrough() ? `, ${c.passes} pass${c.passes > 1 ? 'es' : ''}` : ''}</title></rect>`;
+      html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${ch + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}${isThrough() ? `, ${c.passes} pass${c.passes > 1 ? 'es' : ''}` : ''}</title></rect>`;
     }
     for (const s of art) if (s.layer === 'Labels') html += `<polyline ${!S.t.labels ? 'opacity=".4" stroke-dasharray="' + (sw * 2).toFixed(2) + ' ' + (sw * 2).toFixed(2) + '" ' : ''}points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => energy(p) - energy(q)).map((c) => ({ x: c.x, y: -(c.y + c.w), w: c.w, h: c.w })), pad, size);
+    el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => energy(p) - energy(q)).map((c) => ({ x: c.x, y: -(c.y + (c.h || c.w)), w: c.w, h: c.h || c.w })), pad, size);
   }
   // The first time each test is shown (per opening), a pointer shows that
   // cells are tapped to pick one; redraws while it plays carry it on.
@@ -1409,7 +1413,7 @@ export function mountApp(root, host) {
   let testTimer = 0;
   function rememberTest() {
     clearTimeout(testTimer);
-    testTimer = setTimeout(() => store.save('test', { op: S.t.op, material: S.t.material, cell: S.t.cell, gap: S.t.gap, interval: S.t.interval, labels: S.t.labels, origin: S.t.origin, ops: S.t.ops }), 400);
+    testTimer = setTimeout(() => store.save('test', { op: S.t.op, material: S.t.material, cell: S.t.cell, cellH: S.t.cellH, gap: S.t.gap, interval: S.t.interval, labels: S.t.labels, origin: S.t.origin, ops: S.t.ops }), 400);
   }
 
   // ---------- step 4 ----------
