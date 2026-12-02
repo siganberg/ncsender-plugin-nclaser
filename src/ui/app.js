@@ -175,7 +175,7 @@ export function mountApp(root, host) {
       else {
         // inch users: line spacing and overscan in round inches
         if (S.units === 'in') for (const L of S.layers) { L.interval = 0.004 * 25.4; L.overscan = 0.1 * 25.4; }
-        N.applyMaterial(S.layers, mat());
+        applyMat(S.layers);
       }
       if (last) {
         S.material = last.material || S.material; S.air = last.air ?? S.air; Object.assign(S.place, last.place || {});
@@ -192,12 +192,15 @@ export function mountApp(root, host) {
     S.loading = '';
     render();
   }
-  const pick = (o) => ({ ...(o.role ? { role: o.role } : {}), mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
+  const pick = (o) => ({ ...(o.role ? { role: o.role } : {}), matId: o.matId || null, mode: o.mode, speed: o.speed, power: o.power, passes: o.passes, interval: o.interval, angle: o.angle, bidir: o.bidir, overscan: o.overscan, overscanAuto: o.overscanAuto });
   // Built-in materials, then the presets saved from Calibrate for the picked laser
   const laserIds = () => (S.lasers || []).map((l) => l.id);
   const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
   const materials = () => N.MATERIALS.concat(ownMaterials());
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
+  // A layer's own preset (L.matId), else the Material card's
+  const layerMat = (L) => (L.matId && materials().find((x) => x.id === L.matId)) || mat();
+  const applyMat = (layers) => { for (const L of layers) N.applyMaterial([L], layerMat(L)); };
   // A material's name as Calibrate saves it: a preset's own name, a starting
   // point's with its thickness ("Plywood 3 mm", not "Slate engrave")
   const materialName = (m) => (m.preset || !/\d/.test(m.sub || '') ? m.name : `${m.name} ${m.sub}`);
@@ -548,7 +551,7 @@ export function mountApp(root, host) {
     return `
       <div class="ncl-col ncl-grow">
         <div class="ncl-card">
-          <div class="ncl-row"><div><div class="ncl-label">Material</div><div class="ncl-row-sub">Sets speed, power and passes for every layer</div></div>
+          <div class="ncl-row"><div><div class="ncl-label">Material</div><div class="ncl-row-sub">Sets speed, power and passes for the layers that follow it (each layer’s menu)</div></div>
             <button class="ncl-btn muted ncl-btn-sm" type="button" data-act="test" data-from="material">${ICONS.grid}<span>Calibrate</span></button></div>
           ${ownMaterials().length ? `<div class="ncl-row-sub">Your presets${whichLaser()}, from Calibrate</div>${materialButtons(ownMaterials(), 'fit')}
             <div class="ncl-row-sub">Starting points</div>` : '<div class="ncl-row-sub">Starting points only: Calibrate finds the settings for your laser.</div>'}
@@ -598,6 +601,17 @@ export function mountApp(root, host) {
     return numField('Overscan', U(), at('overscan'), plain(L.overscan, S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.05), min: 0 }).replace('</label>', `${overscanTail(L)}</label>`);
   }
   const overTop = (L) => S.m.maxFeed > 0 && L.mode !== 'Off' && L.speed > S.m.maxFeed;
+  // A layer's settings menu: the Material card's (it follows that card), or
+  // a preset or starting point of its own, kept when the card changes
+  function layerMatMenu(L) {
+    const own = ownMaterials(), cur = L.matId && materials().some((m) => m.id === L.matId) ? L.matId : '';
+    const opt = (m) => `<option value="${esc(m.id)}"${m.id === cur ? ' selected' : ''}>${esc(materialName(m))}${m.sub && m.preset ? ` (${esc(m.sub)})` : ''}</option>`;
+    return `<select class="ncl-lmat${cur ? ' own' : ''}" data-lmat="${L.id}" aria-label="${esc(L.name)} settings" title="Where this layer's speed, power and passes come from">
+      <option value=""${cur ? '' : ' selected'}>Material: ${esc(materialName(mat()))}</option>
+      ${own.length ? `<optgroup label="Your presets">${own.map(opt).join('')}</optgroup>` : ''}
+      <optgroup label="Starting points">${N.MATERIALS.map(opt).join('')}</optgroup>
+    </select>`;
+  }
   function layerCard(L) {
     // Line burns as a score or a cut: the file's guess (a layer named cut,
     // a red one) picked first, changed here
@@ -617,6 +631,7 @@ export function mountApp(root, host) {
         <div class="ncl-layer-head">
           <div class="ncl-layer-sw">${L.mode === 'Fill' ? ICONS.fill : L.mode === 'Off' ? ICONS.off : ICONS.line}</div>
           <div style="min-width:0"><div class="ncl-layer-name">${esc(L.name)}</div><div class="ncl-row-sub">${describe(L)} · ${role}</div></div>
+          ${L.mode === 'Off' ? '' : layerMatMenu(L)}
           <div class="ncl-seg">${modes.map(([t, m, r]) => `<button type="button" class="${m === L.mode && (!r || r === lineRole) ? 'sel' : ''}" data-mode="${m}"${r ? ` data-role="${r}"` : ''} data-layer="${L.id}">${t}</button>`).join('')}</div>
         </div>
         ${L.mode === 'Off' ? '' : `
@@ -1510,7 +1525,7 @@ export function mountApp(root, host) {
   root.addEventListener('click', (e) => {
     const card = e.target.closest('[data-focus]');
     // tapping a layer picks it out in the preview; tapping it again shows all
-    if (card && !e.target.closest('button, input')) { S.focus = S.focus === card.dataset.focus ? null : card.dataset.focus; render(); return; }
+    if (card && !e.target.closest('button, input, select')) { S.focus = S.focus === card.dataset.focus ? null : card.dataset.focus; render(); return; }
     const t = e.target.closest('button');
     if (!t || t.disabled) return;
     const d = t.dataset;
@@ -1522,12 +1537,12 @@ export function mountApp(root, host) {
       S.laserId = d.laser; S.m.maxS = range().sMax; remember();
       // a cell picked for the other laser isn't this one's preset
       if (S.view === 'test') { S.t.pick = null; S.t.save = null; buildTest(); render(); return; }
-      if (!materials().some((m) => m.id === S.material)) { S.material = N.MATERIALS[0].id; N.applyMaterial(S.layers, mat()); }
+      if (!materials().some((m) => m.id === S.material)) { S.material = N.MATERIALS[0].id; applyMat(S.layers); }
       return changed();
     }
     if (d.airout) return saveAirOutput(d.airout);
-    if (d.material) { S.material = d.material; N.applyMaterial(S.layers, mat()); return changed(); }
-    if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; if (d.role) L.role = d.role; S.focus = L.id; N.applyMaterial([L], mat()); return changed(); }
+    if (d.material) { S.material = d.material; applyMat(S.layers.filter((L) => !L.matId)); return changed(); }
+    if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; if (d.role) L.role = d.role; S.focus = L.id; applyMat([L]); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
     if (d.autoos) { const L = layerById(d.autoos); L.overscanAuto = true; autoOverscan(L); return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
@@ -1606,6 +1621,7 @@ export function mountApp(root, host) {
     const t = e.target;
     if (t.matches('[data-file]')) return openFile(t.files[0]);
     if (t.dataset.text === 'material') { S.t.material = t.value.trim(); rememberTest(); return; }
+    if (t.dataset.lmat) { const L = layerById(t.dataset.lmat); L.matId = t.value || null; S.focus = L.id; applyMat([L]); return changed(); }
     if (!t.matches('input.ncl-input')) return;
     const v = parse(t);
     if (v === null) {
