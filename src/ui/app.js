@@ -548,6 +548,8 @@ export function mountApp(root, host) {
     let i = 0, hits = '';
     const order = [...S.layers].sort((a, c) => N.ROLE_ORDER[a.mode === 'Fill' ? 'fill' : a.role] - N.ROLE_ORDER[c.mode === 'Fill' ? 'fill' : c.role]);
     for (const L of order) {
+      // Layers step, one layer picked: only that layer (the view keeps its size)
+      if (material && focus && focus !== L.id) continue;
       const dim = focus && focus !== L.id, col = shown(L, bg);
       const shapes = S.art.filter((s) => s.color === L.color);
       if (L.mode === 'Fill') {
