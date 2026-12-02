@@ -250,6 +250,17 @@ export function mountApp(root, host) {
     if (S.t.op === 'focus') return null; // the ladder starts at Z0 and only goes up
     return focusOn() ? ownFocus() : null;
   };
+  // Where a test burns, for Calibrate's start line: the focus height, and
+  // the cut cells at it plus the cut focus
+  function testHeights(op) {
+    const cuts = (op === 'cut' || op === 'through') && cutOff() !== 0, u = U();
+    if (focusOn()) return cuts
+      ? `With Z0 at the stock top, the cells burn at Z ${zLabel(ownFocus() + cutOff())} ${u} (focus Z ${zLabel(ownFocus())} ${u} with the cut focus ${zLabel(cutOff())} ${u}), the labels at focus Z ${zLabel(ownFocus())} ${u}; it goes there before burning.`
+      : `With Z0 at the stock top, it goes to focus Z ${zLabel(ownFocus())} ${u} before burning.`;
+    return cuts
+      ? `Focus the laser on the scrap at Z0 first: the cells burn at Z ${zLabel(cutOff())} ${u} (the cut focus), the labels at Z0.`
+      : 'Focus the laser on the scrap first.';
+  }
   // Why the program must not run now (the spindle selected, no laser), or ''.
   function laserBlock() {
     const m = S.machine;
@@ -569,13 +580,12 @@ export function mountApp(root, host) {
       <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${S.air ? airSub() : 'Off'}</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
       ${S.air && airChoices().length > 1 ? `<div class="ncl-seg ncl-air-seg" role="group" aria-label="Air assist output">${airChoices().map((c) => `<button type="button" class="${c.id === airPick()?.id ? 'sel' : ''}" data-airout="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : ''}
-      <div class="ncl-row"><div><div class="ncl-row-title">Cut focus</div><div class="ncl-row-sub">${cutOff()
-        ? `Cuts burn at Z ${zLabel(baseZ() + cutOff())} ${U()}, ${zLabel(Math.abs(cutOff()))} ${U()} ${cutOff() < 0 ? 'lower' : 'higher'} than engraving and scoring (Z ${zLabel(baseZ())} ${U()})${focusZ() == null && cutOff() < 0 ? '. <span class="ncl-warn-text">Below Z0: set Z0 with the laser in focus on the stock, not touching it.</span>' : ''}`
-        : 'Cuts burn at the same height as engraving. Negative is lower: the focus into the material'}</div></div>
-        ${numField('Cut focus', U(), 'data-own="cutFocus"', plain(cutOff(), S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.02), min: lenStep(-20, -0.8), max: lenStep(10, 0.4) }).replace(/<label>.*?<\/label>/, '')}</div>
-      <div class="ncl-row"><div><div class="ncl-row-title">Frame power</div><div class="ncl-row-sub">% of full power while framing; 0 frames with the beam off</div></div>
-        ${numField('Frame power', '%', 'data-own="framePower"', framePct(), null, { step: 0.5, min: 0, max: FRAME_MAX }).replace(/<label>.*?<\/label>/, '')}</div>
-      ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0</div></div>
+      <div class="ncl-duo">
+        ${numField('Cut focus', U(), 'data-own="cutFocus" title="Cuts burn this far from the engraving height; negative is lower, the focus into the material"', plain(cutOff(), S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.02), min: lenStep(-20, -0.8), max: lenStep(10, 0.4) })}
+        ${numField('Frame power', '%', 'data-own="framePower" title="The beam while framing; 0 frames with it off"', framePct(), null, { step: 0.5, min: 0, max: FRAME_MAX })}
+      </div>
+      ${cutOff() ? `<div class="ncl-row-sub">Cuts burn at Z ${zLabel(baseZ() + cutOff())} ${U()}, ${zLabel(Math.abs(cutOff()))} ${U()} ${cutOff() < 0 ? 'lower' : 'higher'} than engraving and scoring (Z ${zLabel(baseZ())} ${U()})${focusZ() == null && cutOff() < 0 ? '. <span class="ncl-warn-text">Below Z0: set Z0 with the laser in focus on the stock, not touching it.</span>' : ''}</div>` : ''}
+      ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0${cutOff() ? `. Cuts at Z ${zLabel(ownFocus() + cutOff())} ${U()}` : ''}</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${focusOn()}" aria-label="Go to the focus height first" data-act="focuson"></button></div>` : ''}
     </div>`;
   }
@@ -585,7 +595,7 @@ export function mountApp(root, host) {
     ? ` <button class="ncl-auto" type="button" data-autoos="${L.id}" title="Long enough to reach the speed, from the machine’s acceleration">Auto</button>`
     : ' <span class="ncl-u ncl-os-auto">· auto</span>';
   function overscanField(L, at) {
-    return numField('Overscan', U(), at('overscan'), plain(L.overscan), 'length', { step: lenStep(0.5, 0.05), min: 0 }).replace('</label>', `${overscanTail(L)}</label>`);
+    return numField('Overscan', U(), at('overscan'), plain(L.overscan, S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.05), min: 0 }).replace('</label>', `${overscanTail(L)}</label>`);
   }
   const overTop = (L) => S.m.maxFeed > 0 && L.mode !== 'Off' && L.speed > S.m.maxFeed;
   function layerCard(L) {
@@ -855,7 +865,7 @@ export function mountApp(root, host) {
       if (k === 'zFrom') f.zFrom = Math.max(-100, Math.min(100, Math.round(len(v) * 1000) / 1000));
       if (k === 'length') f.length = Math.max(5, Math.min(200, len(v)));
       if (k === 'fSpacing') f.spacing = Math.max(1, Math.min(20, len(v)));
-      t.value = { fPower: () => f.power, fSpeed: () => speedOut(f.speed), lines: () => f.lines, zStep: () => plain(f.zStep), zFrom: () => plain(f.zFrom || 0, S.units === 'in' ? 3 : 2), length: () => plain(f.length), fSpacing: () => plain(f.spacing || 3, S.units === 'in' ? 3 : 2) }[k]?.() ?? t.value;
+      t.value = { fPower: () => f.power, fSpeed: () => speedOut(f.speed), lines: () => f.lines, zStep: () => plain(f.zStep, S.units === 'in' ? 3 : 2), zFrom: () => plain(f.zFrom || 0, S.units === 'in' ? 3 : 2), length: () => plain(f.length), fSpacing: () => plain(f.spacing || 3, S.units === 'in' ? 3 : 2) }[k]?.() ?? t.value;
       if (['lines', 'zStep', 'zFrom'].includes(k)) { const hi = root.querySelector('[data-highest]'), ht = root.querySelector('[data-heights]'), zs = root.querySelector('[data-zstatus]');
         if (hi) hi.textContent = `Z ${zLabel(ladderZs().at(-1))} ${U()}`; if (ht) ht.textContent = heightsText(); if (zs) zs.textContent = zStatus(); }
       if (k === 'zFrom') { S.t.pick = null; S.t.save = null; rememberTest(); buildTest(); return render(); }
@@ -950,7 +960,7 @@ export function mountApp(root, host) {
             <div class="ncl-seg">${[['laser', 'Laser position'], ['zero', 'Work zero']].map(([k, t]) => `<button type="button" class="${S.t.origin === k ? 'sel' : ''}" data-torigin="${k}">${t}</button>`).join('')}</div>
             <button class="ncl-btn muted" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
           </div>
-          <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? (ladderAbs() ? `With Z0 at the stock top, it goes to Z ${zLabel(S.t.ops.focus.zFrom)} ${U()} there first.` : 'Put the laser at Z0 over the scrap first.') : focusOn() ? `Put the laser at Z0 (as for the focus ladder): it goes to focus Z ${zLabel(ownFocus())} ${U()} before burning.` : 'Focus the laser on the scrap first.'}</div>
+          <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? (ladderAbs() ? `With Z0 at the stock top, it goes to Z ${zLabel(S.t.ops.focus.zFrom)} ${U()} there first.` : 'Put the laser at Z0 over the scrap first.') : testHeights(op)}</div>
         </div>
         <div class="ncl-card ncl-wide ncl-how-row">${howCard(op)}</div>
         ${op === 'focus' ? ladderCards() : `<div class="ncl-card ncl-wide">
@@ -1011,7 +1021,7 @@ export function mountApp(root, host) {
           </div>
           <div class="ncl-trio">
             ${numField('Lowest Z', U(), at('zFrom'), plain(f.zFrom || 0, S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.02), min: lenStep(-100, -4), max: lenStep(100, 4) })}
-            ${numField('Z step', U(), at('zStep'), plain(f.zStep), 'length', { step: lenStep(0.25, 0.01), min: lenStep(0.05, 0.002), max: lenStep(5, 0.2) })}
+            ${numField('Z step', U(), at('zStep'), plain(f.zStep, S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.25, 0.01), min: lenStep(0.05, 0.002), max: lenStep(5, 0.2) })}
             <div class="ncl-field"><label>Highest</label><div class="ncl-static" data-highest>Z ${zLabel(top)} ${U()}</div></div>
           </div>
           <div class="ncl-trio">
@@ -1624,10 +1634,10 @@ export function mountApp(root, host) {
       if (t.dataset.k === 'speed' || t.dataset.k === 'angle') {
         autoOverscan(L);
         const os = root.querySelector(`input[data-layer="${L.id}"][data-k="overscan"]`);
-        if (os && os !== t) os.value = plain(L.overscan);
+        if (os && os !== t) os.value = plain(L.overscan, S.units === 'in' ? 3 : 2);
       }
       t.value = { speed: () => speedOut(L.speed), power: () => L.power, passes: () => L.passes, angle: () => L.angle,
-        interval: () => plain(L.interval, S.units === 'in' ? 4 : 2), overscan: () => plain(L.overscan) }[t.dataset.k]();
+        interval: () => plain(L.interval, S.units === 'in' ? 4 : 2), overscan: () => plain(L.overscan, S.units === 'in' ? 3 : 2) }[t.dataset.k]();
       return redraw();
     }
     if (t.dataset.size && v > 0) {
