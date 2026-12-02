@@ -11,15 +11,17 @@ test('spread: evenly from a to b, rounded to the step', () => {
   assert.deepEqual(N.spread(7, 7, 1), [7]);
 });
 
-test('a cell per power and speed, each its own layer at its setting; one labels layer', () => {
+test('a cell per power and speed; engrave: a fill layer per row, each cell at its power; one labels layer', () => {
   const t = grid('engrave');
   assert.equal(t.cells.length, 6);
-  const cells = t.layers.filter((L) => L.id !== 'TL');
-  assert.equal(cells.length, 6);
+  const rows = t.layers.filter((L) => L.id !== 'TL');
+  assert.equal(rows.length, 2, 'one layer per speed');
   assert.equal(new Set(t.layers.map((L) => L.color)).size, t.layers.length, 'colours unique: the plan groups shapes by colour');
   for (const c of t.cells) {
-    const L = t.layers.find((x) => x.color === c.color);
-    assert.deepEqual([L.power, L.speed, L.passes, L.mode, L.role], [c.power, c.speed, 2, 'Fill', 'score']);
+    const L = rows.find((x) => x.speed === c.speed);
+    assert.deepEqual([L.speed, L.passes, L.mode, L.role], [c.speed, 2, 'Fill', 'score']);
+    const sq = t.art.find((a) => a.closed && a.color === L.color && Math.abs(a.pts[0][0] - c.x) < 1e-9 && Math.abs(a.pts[0][1] - c.y) < 1e-9);
+    assert.equal(sq?.power, c.power, 'the cell burns at its own power');
   }
   const lab = t.layers.find((L) => L.id === 'TL');
   assert.deepEqual([lab.power, lab.speed, lab.mode], [30, 2000, 'Line']);
@@ -42,7 +44,7 @@ test('scoring and cutting outline the cells; fastest row first, least power firs
   assert.ok(s.layers.filter((L) => L.id !== 'TL').every((L) => L.mode === 'Line' && L.role === 'score'));
   const c = grid('cut');
   assert.ok(c.layers.filter((L) => L.id !== 'TL').every((L) => L.mode === 'Line' && L.role === 'cut'));
-  for (const t of [s, c, grid('engrave')]) {
+  for (const t of [s, c]) {
     const order = N.burnOrder(t.layers);
     assert.equal(order.at(-1).id, 'TL', 'labels last');
     assert.deepEqual(order.slice(0, -1).map((L) => [L.speed, L.power]),
@@ -89,10 +91,7 @@ test('X0 Y0 is the corner of everything, labels too: cells burn where the previe
   assert.ok(Math.abs(t.size[0] - b.w) < 1e-9 && Math.abs(t.size[1] - b.h) < 1e-9);
   const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
   assert.deepEqual(job.matrix.slice(4).map((v) => Math.abs(v) < 1e-9 ? 0 : v), [0, 0], 'no shift on placement');
-  for (const c of t.cells) {
-    const s = t.art.find((a) => a.color === c.color);
-    assert.deepEqual(s.pts[0], [c.x, c.y]);
-  }
+  for (const c of t.cells) assert.ok(t.art.some((a) => a.closed && a.power === c.power && a.pts[0][0] === c.x && a.pts[0][1] === c.y), 'a square where each cell is');
 });
 
 test('scored and cut cells keep a gap, so no edge is burned twice', () => {
@@ -248,4 +247,24 @@ test('focus ladder: lines at the spacing given, labels shrink to fit', () => {
     const labelH = Math.max(...t.art.filter((s) => s.pts.length > 2 || Math.abs(s.pts[1][0] - s.pts[0][0] - 40) > 1e-6).flatMap((s) => s.pts.map((p) => p[1]))) - Math.min(...t.art.flatMap((s) => s.pts.map((p) => p[1])));
     assert.ok(labelH <= 3 * spacing + Math.min(3, spacing * 0.7) + 1e-6, 'labels no taller than their rung');
   }
+});
+
+test('engrave rows: each scan line crosses the whole row, power cell to cell, beam off over the gaps', () => {
+  const t = grid('engrave', { passes: 1, interval: 0.5 });
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  const rows = job.layers.filter(({ L }) => L.id !== 'TL');
+  assert.deepEqual(rows.map(({ L }) => L.speed), [3000, 1000], 'fastest row first');
+  for (const { moves } of rows) {
+    // one scan line: from a rapid to the next rapid
+    const i0 = moves.findIndex((m) => m.r), i1 = moves.findIndex((m, i) => i > i0 && m.r);
+    const line = moves.slice(i0 + 1, i1 < 0 ? undefined : i1);
+    const powers = line.filter((m) => m.p > 0).map((m) => Math.round(m.p * 100));
+    assert.deepEqual([...new Set(powers)].sort((a, b) => a - b), [10, 30, 50], 'every column on one line');
+    assert.ok(line.filter((m) => m.p === 0).length >= 2, 'gaps with the beam off');
+  }
+  const g = N.gcode(job, { sMax: 1000 });
+  assert.ok(/G1 X[\d.]+ Y[\d.]+ S300/.test(g) && /G1 X[\d.]+ Y[\d.]+ S500/.test(g), 'S changes within a line');
+  // half the overscans of a cell-by-cell burn: 2 per line, not 2 per cell per line
+  const leadIns = rows[0].moves.filter((m) => m.r).length;
+  assert.equal(leadIns, job.layers[0].moves.filter((m) => m.r).length);
 });

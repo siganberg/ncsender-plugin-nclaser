@@ -94,8 +94,29 @@ export function materialTest(p) {
   // first: the slow, hot cells come last, when they can't scorch the rest
   const order = p.speeds.flatMap((speed, r) => cols.map((col, c) => ({ r, c, speed, e: col.power * col.passes })))
     .sort((a, b) => b.speed - a.speed || a.e - b.e || a.c - b.c);
+  // An engrave test burns each row as one fill: every scan line runs across
+  // the whole row, the power changing cell to cell (beam off over the gaps),
+  // so a row speeds up and slows down once, not once per cell
+  const rowFill = p.op === 'engrave';
+  const rowsDone = new Set();
   order.forEach(({ r, c }) => {
     const speed = p.speeds[r], { power, passes } = cols[c];
+    if (rowFill) {
+      if (rowsDone.has(r)) return;
+      rowsDone.add(r);
+      const color = cellColor(r, 0), name = `${st(speed)}: ${cols.map((col) => `${col.power}%`).join(' ')}`;
+      cols.forEach((col, cc) => {
+        const x = left + cc * step, y = r * step;
+        cells.push({ r, c: cc, power: col.power, speed, passes: col.passes, x, y, w: cell, color: cellColor(r, cc) });
+        art.push({ pts: square(x, y, cell), closed: true, color, layer: name, filled: true, power: col.power });
+      });
+      layers.push({
+        id: `T${r}`, color, show: color, name, role, test: true, mode: 'Fill', shapes: cols.length, closed: cols.length,
+        speed, power: Math.max(...cols.map((col) => col.power)), passes: Math.max(1, p.passes || 1),
+        interval: p.interval || 0.1, angle: 0, bidir: true, overscan: p.overscanFor ? p.overscanFor(speed) : Math.min(2, cell / 4), burn: 0,
+      });
+      return;
+    }
     {
       const x = left + c * step, y = r * step, color = cellColor(r, c);
       const name = `${power}% at ${st(speed)}${p.passesList ? ` x${passes}` : ''}`;

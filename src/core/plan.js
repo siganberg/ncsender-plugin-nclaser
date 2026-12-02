@@ -1,6 +1,8 @@
 // The job: where the artwork goes, and the moves for each layer in burn order.
 // Moves: { x, y, r: true } is a rapid (beam off); { x, y, f, p } a feed move at
 // p = power 0..1 (0 = beam off while keeping speed: overscan and gaps).
+// A filled shape with its own `power` (%) burns at that power: a row of an
+// engrave test, one fill whose scan lines cross every cell.
 import { bounds, transformShapes, mul, apply, dist, inside, area } from './geom.js';
 import { burnOrder } from './layers.js';
 
@@ -126,6 +128,11 @@ export function plan(art, layers, placement, { rapid = 5000, maxFeed = null } = 
     const feed = (q, pw) => { moves.push({ x: q[0], y: q[1], f, p: pw }); pos = q; };
     if (L.mode === 'Fill') {
       const os = Math.max(0, L.overscan || 0);
+      const own = shapes.some((s) => Number.isFinite(s.power));
+      const powerAt = (a, b) => {
+        const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], s = shapes.find((sh) => Number.isFinite(sh.power) && inside(mid, sh.pts));
+        return s ? Math.max(0, Math.min(100, s.power)) / 100 : p;
+      };
       for (let pass = 0; pass < Math.max(1, L.passes); pass++) {
         for (const line of hatch(shapes, L)) {
           const s0 = line[0][0], e0 = line[line.length - 1][1];
@@ -133,7 +140,7 @@ export function plan(art, layers, placement, { rapid = 5000, maxFeed = null } = 
           const lead = [s0[0] - ux * os, s0[1] - uy * os], tail = [e0[0] + ux * os, e0[1] + uy * os];
           go(os ? lead : s0);
           if (os) feed(s0, 0);
-          line.forEach(([a, b], i) => { if (i) feed(a, 0); feed(b, p); });
+          line.forEach(([a, b], i) => { if (i) feed(a, 0); feed(b, own ? powerAt(a, b) : p); });
           if (os) feed(tail, 0);
         }
       }
