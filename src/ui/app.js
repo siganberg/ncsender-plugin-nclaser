@@ -127,10 +127,10 @@ export function mountApp(root, host) {
       for (const k of Object.keys(S.t.ops)) if (lastTest.ops[k]) Object.assign(S.t.ops[k], lastTest.ops[k]);
       for (const k of ['op', 'material', 'cell', 'gap', 'interval', 'labels', 'origin']) if (lastTest[k] != null) S.t[k] = lastTest[k];
     }
-    // Back on the test that was loaded to burn, to pick the result
+    // Back on Calibrate if it was open when ncLaser closed (its op from 'test')
     const resume = await store.load('resume');
     const back = resume?.view === 'test' && S.view === 'wizard';
-    if (back) { S.view = 'test'; if (resume.op) S.t.op = resume.op; }
+    if (back) S.view = 'test';
     if (S.view === 'test') { buildTest(); render(); }
     if (back) recheck();
     const last = await store.load('last');
@@ -1515,7 +1515,9 @@ export function mountApp(root, host) {
       case 'test':
         // from the Material card: the test is named after the picked material
         if (d.from === 'material') { S.t.material = materialName(mat()); rememberTest(); }
-        S.view = 'test'; buildTest(); render(); return recheck();
+        // ncLaser reopens on Calibrate (the test or offset step last shown) until
+        // going back to the steps: a test burned or a mark loaded meanwhile
+        S.view = 'test'; store.save('resume', { view: 'test' }); buildTest(); render(); return recheck();
       case 'wizard': return go(S.step);
       case 'alllayers': S.focus = null; render(); return;
       case 'tlabels': S.t.labels = !S.t.labels; return testChanged();
@@ -1782,8 +1784,6 @@ export function mountApp(root, host) {
       if (offBed((S.view === 'test' ? S.tjob : S.job).reach)) { render(); throw new Error('the job runs off the bed'); }
       const res = await api.post('/api/gcode-files/load-temp', { filename: programName(), content: program() });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
-      // a test was loaded to burn: the next open comes back here to pick the result
-      if (S.view === 'test') await store.save('resume', { view: 'test', op: S.t.op });
       close();
     } catch (e) {
       btn.disabled = false;
