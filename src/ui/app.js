@@ -134,6 +134,9 @@ export function mountApp(root, host) {
     if (back) S.view = 'test';
     if (S.view === 'test') { buildTest(); render(); }
     if (back) recheck();
+    // the Preview & Load playback speed last picked (1x, 10x, 50x)
+    const simRate = await store.load('simRate');
+    if ([1, 10, 50].includes(simRate)) { sim.rate = simRate; if (S.step === 4 && S.view === 'wizard') render(); }
     const startFrom = await store.load('startFrom');
     if (startFrom?.origin) Object.assign(S.place, { origin: startFrom.origin, anchor: Number.isFinite(startFrom.anchor) ? startFrom.anchor : S.place.anchor });
     const last = await store.load('last');
@@ -1732,7 +1735,7 @@ export function mountApp(root, host) {
     if (d.autoos) { const L = layerById(d.autoos); L.overscanAuto = true; autoOverscan(L); return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
     if (d.anchor) { const b = S.job?.bounds; S.place.anchor = +d.anchor; if (S.place.origin === 'bed' && b) [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); return changed(); }
-    if (d.rate) { sim.rate = +d.rate; root.querySelectorAll('[data-rate]').forEach((x) => x.classList.toggle('sel', x === t)); return; }
+    if (d.rate) { sim.rate = +d.rate; store.save('simRate', sim.rate); root.querySelectorAll('[data-rate]').forEach((x) => x.classList.toggle('sel', x === t)); return; }
     switch (d.act) {
       case 'close': return close();
       case 'air': S.air = !S.air; if (S.view === 'test') { render(); return; } return changed();
