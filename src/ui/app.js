@@ -412,7 +412,7 @@ export function mountApp(root, host) {
     const back = `<button class="ncl-back" type="button" data-go="${S.step - 1}" ${S.step > 1 ? '' : 'style="visibility:hidden"'}>Back</button>`;
     const notes = footNote();
     const next = S.step < 4 ? `<button class="ncl-next" type="button" data-go="${S.step + 1}" ${S.art && !S.loading ? '' : 'disabled'}>Next: ${esc(STEPS[S.step])} ${ICONS.next}</button>`
-      : `<button class="ncl-back" type="button" data-act="save">${ICONS.save} Save .nc</button><button class="ncl-next" type="button" data-act="load" ${loadBlocked() ? 'disabled' : ''}>${ICONS.load} Load into ncSender</button>`;
+      : `${saveSwitch()}<button class="ncl-next" type="button" data-act="load" ${loadBlocked() ? 'disabled' : ''}>${ICONS.load} Load into ncSender</button>`;
     return `${back}<span class="ncl-foot-note">${esc(notes)}</span>${next}`;
   }
   function footNote() {
@@ -988,7 +988,7 @@ export function mountApp(root, host) {
     const o = testOp();
     return `<button class="ncl-back" type="button" data-act="wizard">${S.art ? 'Back to your artwork' : 'Back'}</button>
       <span class="ncl-foot-note">${esc(`${isFocus() ? `${o.lines} lines` : `${S.tbuilt.cells.length} cells`} · ${clock(S.tjob.stats.seconds)}`)}</span>
-      <button class="ncl-back" type="button" data-act="save">${ICONS.save} Save .nc</button>
+      ${saveSwitch()}
       <button class="ncl-next" type="button" data-act="load" ${testBlocked() || S.loading ? 'disabled' : ''}>${ICONS.load} Load the test</button>`;
   }
   // What the picked test does: a looping side view (still with reduced motion) and a line under it
@@ -1600,7 +1600,7 @@ export function mountApp(root, host) {
       case 'recheck': return recheck().then(() => { render(); flash(laserBlock() ? 'Still the spindle: turn on Laser Mode in ncSender.' : 'The laser is selected.'); });
       case 'play': sim.toggle(); return;
       case 'load': return loadProgram(t);
-      case 'save': return saveProgram(t);
+      case 'savefiles': return writeOwn((fresh) => ({ ...fresh, saveToFiles: !saveOn() })).then(() => render(), (e2) => flash(`Couldn’t save the setting: ${e2.message}`));
       case 'test':
         // from the Material card: the test is named after the picked material
         if (d.from === 'material') { S.t.material = materialName(mat()); rememberTest(); }
@@ -1907,26 +1907,30 @@ export function mountApp(root, host) {
       const block = laserBlock();
       if (block) { render(); throw new Error(block); }
       if (offBed((S.view === 'test' ? S.tjob : S.job).reach)) { render(); throw new Error('the job runs off the bed'); }
-      const res = await api.post('/api/gcode-files/load-temp', { filename: programName(), content: program() });
+      const name = programName(), content = program(), saving = saveOn();
+      // the free File Manager name is looked up while the program loads
+      const pathLookup = saving ? freePath(name).catch((err) => err) : null;
+      const res = await api.post('/api/gcode-files/load-temp', { filename: name, content });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
+      // saved before closing: a save still in flight would be dropped
+      if (saving) {
+        try {
+          const path = await pathLookup;
+          if (path instanceof Error) throw path;
+          const sv = await api.post('/api/gcode-files/file/save', { path, content });
+          if (!sv.ok) throw new Error(`save failed (${sv.status})`);
+        } catch (err) { alert(`The program was loaded, but saving it to File Manager failed: ${err.message}`); }
+      }
       close();
     } catch (e) {
       btn.disabled = false;
       flash(`Couldn’t load the program: ${e.message}`);
     } finally { S.loading = false; }
   }
-  async function saveProgram(btn) {
-    btn.disabled = true;
-    try {
-      const path = await freePath(programName());
-      const res = await api.post('/api/gcode-files/file/save', { path, content: program() });
-      if (!res.ok) throw new Error(`save failed (${res.status})`);
-      flash(`Saved to File Manager: ${path}`);
-    } catch (e) {
-      flash(`Couldn’t save: ${e.message}`);
-    }
-    btn.disabled = false;
-  }
+  // Save to File Manager (ncLaser's settings, saveToFiles): each Load also
+  // saves the program to File Manager › ncLaser, as QuickCut's switch does
+  const saveOn = () => S.own?.saveToFiles === true;
+  const saveSwitch = () => `<label class="ncl-save-sw" title="Also save each loaded program to File Manager › ncLaser"><span>Save to File Manager</span><button class="ncl-toggle" type="button" role="switch" aria-checked="${saveOn()}" aria-label="Save to File Manager" data-act="savefiles"></button></label>`;
   async function freePath(name) {
     const stem = name.replace(/\.nc$/, '');
     const taken = new Set();
