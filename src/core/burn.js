@@ -69,7 +69,34 @@ export function burnShapePaths(shape) {
   }
   finish();
   for (const p of paths) if (p.closed) p.pts[p.pts.length - 1] = p.pts[0].slice();
-  return paths;
+  return joinPieces(paths);
+}
+
+// One shape's open pieces whose ends meet (its segments listed out of order,
+// as edited shapes are): chained back into one path, closed when it comes
+// round. Only this shape's own pieces: gaps in the drawing stay gaps.
+function joinPieces(paths, tol = 0.001) {
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
+  const done = paths.filter((p) => p.closed), open = paths.filter((p) => !p.closed).map((p) => p.pts.slice());
+  while (open.length) {
+    let cur = open.shift(), grew = true;
+    while (grew) {
+      grew = false;
+      for (let k = 0; k < open.length; k++) {
+        const q = open[k], end = cur[cur.length - 1], start = cur[0];
+        if (near(end, q[0])) cur = cur.concat(q.slice(1));
+        else if (near(end, q[q.length - 1])) cur = cur.concat(q.slice(0, -1).reverse());
+        else if (near(start, q[q.length - 1])) cur = q.slice(0, -1).concat(cur);
+        else if (near(start, q[0])) cur = q.slice(1).reverse().concat(cur);
+        else continue;
+        open.splice(k, 1); grew = true; break;
+      }
+    }
+    const closed = cur.length > 3 && near(cur[0], cur[cur.length - 1]);
+    if (closed) cur[cur.length - 1] = cur[0].slice();
+    done.push({ pts: cur, closed });
+  }
+  return done;
 }
 
 // bytes: the .burn file. Returns { shapes, units: 'mm', layers, skipped }: shapes as

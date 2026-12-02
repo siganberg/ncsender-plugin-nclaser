@@ -169,7 +169,10 @@ export function mountApp(root, host) {
       else if (ext === 'burn') r = await N.readBurn(new Uint8Array(bytes.slice(0)));
       else if (ext === 'svg') r = readSvg(new TextDecoder().decode(bytes));
       else r = await N.readPdf(new Uint8Array(bytes.slice(0)), await loadPdfjs(host));
-      const joined = N.joinPaths(r.shapes);
+      // stray nodes and zero-length lines: left out, and said so
+      const sp = N.dropSpecks(r.shapes);
+      if (sp.dropped) r.skipped = { ...(r.skipped || {}), speck: sp.dropped };
+      const joined = N.joinPaths(sp.shapes);
       if (!joined.shapes.length) throw new Error('No lines or shapes were found in this file. Text must be converted to curves (outlines) first.');
       S.art = joined.shapes;
       S.info = { units: r.units, skipped: r.skipped || {}, joined: joined.joined, pages: r.pages || 1, size: bytes.byteLength, ext };
@@ -469,7 +472,7 @@ export function mountApp(root, host) {
     }
     const i = S.info, [w, h] = artSize();
     const skipped = Object.entries(i.skipped).filter(([k]) => k !== 'background');
-    const skippedText = skipped.map(([k, v]) => `${v} ${k === 'text' ? `text item${v > 1 ? 's' : ''}` : k === 'image' ? `image${v > 1 ? 's' : ''}` : k}`).join(', ');
+    const skippedText = skipped.map(([k, v]) => `${v} ${k === 'text' ? `text item${v > 1 ? 's' : ''}` : k === 'image' ? `image${v > 1 ? 's' : ''}` : k === 'speck' ? `speck${v > 1 ? 's' : ''} under 0.05 mm (stray nodes or zero-length lines)` : k}`).join(', ');
     const kind = { dxf: 'DXF', svg: 'SVG', pdf: 'PDF', ai: 'AI', burn: 'BURN' }[i.ext];
     return `
       <div class="ncl-col ncl-side">
@@ -492,7 +495,7 @@ export function mountApp(root, host) {
               <span class="ncl-chip">${L.mode === 'Fill' ? 'Engrave' : L.role === 'cut' ? 'Cut' : 'Score'}</span></div>`).join('')}
           </div>
           ${i.joined ? hint('good', ICONS.ok, `Joined ${i.joined} loose line${i.joined > 1 ? 's' : ''} into ${i.joined > 1 ? 'shapes' : 'a shape'}.`) : ''}
-          ${skipped.length ? hint('', ICONS.info, `Left out: ${esc(skippedText)}. ${i.ext === 'burn' ? 'In BurnCraft, convert text to paths and save again.' : 'Convert text to curves (outlines) before exporting.'}`) : ''}
+          ${skipped.length ? hint('', ICONS.info, `Left out: ${esc(skippedText)}.${i.skipped.text ? (i.ext === 'burn' ? ' In BurnCraft, convert text to paths and save again.' : ' Convert text to curves (outlines) before exporting.') : ''}`) : ''}
           ${err}
         </div>
       </div>

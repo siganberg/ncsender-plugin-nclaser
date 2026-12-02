@@ -58,3 +58,18 @@ test('readBurn: BurnCraft burn order and skipped live text', async () => {
   for (const Ly of layers) Ly.burn = r.layers.find((f) => f.color === Ly.color).order;
   assert.deepEqual(N.burnOrder(layers).map((x) => x.name), ['cut inside', 'cut name', 'cut outer']);
 });
+
+test('readBurn: a shape listed out of order comes back whole; specks are dropped', async () => {
+  // one closed outline whose segments jump: 0-1-2, then 3-0, then 2-3
+  const s = { layer: 0, type: 'path', transform: [1, 0, 0, 1, 0, 0],
+    points: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+    segments: [['line', 0, 1], ['line', 1, 2], ['line', 3, 0], ['line', 2, 3]] };
+  const speck = { layer: 0, type: 'path', transform: [1, 0, 0, 1, 0, 0], points: [{ x: 5, y: 5 }, { x: 5.002, y: 5 }], segments: [['line', 0, 1]] };
+  const r = await N.readBurn(zip('burncraft.json', JSON.stringify({ project: { shapes: [s, speck], layers: [L(0, 'cut', 'Line')] } })));
+  const big = r.shapes.filter((x) => x.pts.length > 2);
+  assert.equal(big.length, 1);
+  assert.ok(big[0].closed && Math.abs(Math.abs(N.area(big[0].pts)) - 100) < 1e-9, 'one closed 10 x 10 square');
+  const d = N.dropSpecks(r.shapes);
+  assert.equal(d.dropped, 1);
+  assert.equal(N.joinPaths(d.shapes).joined, 0, 'nothing left for the general joiner');
+});
