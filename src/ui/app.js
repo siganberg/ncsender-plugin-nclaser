@@ -582,6 +582,15 @@ export function mountApp(root, host) {
       }
     }
     el.innerHTML = html + hits;
+    // The draw-in animation is a dash slid into view; with non-scaling
+    // strokes Chromium can measure that dash in screen pixels, not the line's
+    // pathLength, leaving long lines dashed. Once it's done (or 3 s on, if it
+    // never ends), each line goes back to a plain stroke.
+    if (animate) {
+      const plain = (p) => { p.classList.remove('ncl-draw'); p.removeAttribute('pathLength'); p.style.strokeDasharray = 'none'; p.style.strokeDashoffset = '0'; };
+      el.addEventListener('animationend', (e) => { if (e.target.classList?.contains('ncl-draw')) plain(e.target); });
+      setTimeout(() => el.querySelectorAll('.ncl-draw').forEach(plain), 3200);
+    }
     void byColor;
   }
 
