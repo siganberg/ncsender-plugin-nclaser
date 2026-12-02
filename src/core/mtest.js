@@ -157,7 +157,7 @@ export function focusLadder(p) {
     const y = r * spacing, color = cellColor(r, 15);
     cells.push({ r, c: 0, z, x: left, y: y - spacing / 2, w: p.length, h: spacing, color, power: p.power, speed: p.speed });
     art.push({ pts: [[left, y], [left + p.length, y]], closed: false, color, layer: `Z ${zt(z)}` });
-    if (p.labels !== false) for (const pts of textStrokes(zt(z), 0, y - h / 2, h)) art.push({ pts, closed: false, color, layer: `Z ${zt(z)}` });
+    if (p.labels !== false) for (const pts of textStrokes(zt(z), 0, y - h / 2, h)) art.push({ pts, closed: false, color, layer: `Z ${zt(z)}`, label: true });
     layers.push({
       id: `F${r}`, color, show: color, name: `Z ${zt(z)}`, role: 'score', test: true, mode: 'Line', z,
       shapes: 1, closed: 0, speed: p.speed, power: p.power, passes: 1, interval: 0.1, angle: 0, bidir: true, overscan: 0,

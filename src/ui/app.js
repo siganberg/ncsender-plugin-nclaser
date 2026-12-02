@@ -805,18 +805,19 @@ export function mountApp(root, host) {
     const o = testOp(), g = testGrid();
     const built = N.materialTest({ op: S.t.op, ...g, cell: S.t.cell, gap: S.t.gap, interval: S.t.interval, passes: o.passes, speedText: speedLabel,
       overscanFor: (v) => N.motion.autoOverscan(S.m.motion, v, 0) ?? Math.min(2, S.t.cell / 4) });
-    if (!S.t.labels) { built.art = built.art.filter((s) => s.layer !== 'Labels'); built.layers = built.layers.filter((L) => L.id !== 'TL'); }
+    // the preview always shows the labels; Burn labels off leaves them out of the program
+    const art = S.t.labels ? built.art : built.art.filter((s) => s.layer !== 'Labels'), layers = S.t.labels ? built.layers : built.layers.filter((L) => L.id !== 'TL');
     const at = S.t.origin === 'laser' && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : [0, 0];
     S.tbuilt = { ...built, ...g };
-    S.tjob = N.plan(built.art, built.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid, maxFeed: S.m.maxFeed });
+    S.tjob = N.plan(art, layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid, maxFeed: S.m.maxFeed });
     return S.tjob;
   }
   function buildLadder() {
     const o = S.t.ops.focus;
-    const built = N.focusLadder({ zs: ladderZs(), length: o.length, spacing: o.spacing || 3, power: o.power, speed: o.speed, labels: S.t.labels, zText: zLabel, absolute: ladderAbs() });
+    const built = N.focusLadder({ zs: ladderZs(), length: o.length, spacing: o.spacing || 3, power: o.power, speed: o.speed, zText: zLabel, absolute: ladderAbs() });
     const at = S.t.origin === 'laser' && S.m.wpos ? [S.m.wpos[0], S.m.wpos[1]] : [0, 0];
     S.tbuilt = { ...built, powers: [o.power], speeds: [o.speed] };
-    S.tjob = N.plan(built.art, built.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid });
+    S.tjob = N.plan(S.t.labels ? built.art : built.art.filter((s) => !s.label), built.layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: at[0], ay: at[1] }, { rapid: S.m.rapid });
     return S.tjob;
   }
   // The ladder's first line burns where the head is: it must be at Z0
@@ -989,8 +990,8 @@ export function mountApp(root, host) {
             ${op === 'engrave' ? numField('Line spacing', U(), at('interval'), plain(S.t.interval, S.units === 'in' ? 4 : 2), 'length', { step: lenStep(0.01, 0.001), min: lenStep(0.02, 0.001) }) : ''}
             ${op === 'through' ? '' : numField('Passes', '', at('passes'), o.passes, null, { step: 1, min: 1, max: 20, integer: true })}
           </div>
-          <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Speeds beside the rows and ${op === 'through' ? 'passes' : 'powers'} above the columns, burned as thin lines</div></div>
-            <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Labels" data-act="tlabels"></button></div>
+          <div class="ncl-row"><div><div class="ncl-row-title">Burn labels</div><div class="ncl-row-sub">Speeds beside the rows and ${op === 'through' ? 'passes' : 'powers'} above the columns, as thin lines. Off saves time and scrap: they stay in the preview</div></div>
+            <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Burn labels" data-act="tlabels"></button></div>
         </div>`}
       </div>
       <div class="ncl-col ncl-grow">
@@ -1034,8 +1035,8 @@ export function mountApp(root, host) {
           <div class="ncl-row-sub" data-heights>${heightsText()}</div>
           <div class="ncl-row-sub">${ladderAbs() ? 'Zero Z the same way for later jobs: the focus height is measured from it. If the lowest or highest line is the thinnest, focus is past the ladder: move Lowest Z and run it again.' : 'Set Z0 with the laser at its lowest useful height over the scrap, and zero Z the same way for later jobs. If the lowest line is the thinnest, focus is below Z0: set Z0 lower and run it again, or set a Lowest Z below 0.'}</div>
           <div class="ncl-row-sub" data-zstatus>${zStatus()}</div>
-          <div class="ncl-row"><div><div class="ncl-row-title">Labels</div><div class="ncl-row-sub">Each line’s Z beside it, burned at that height</div></div>
-            <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Labels" data-act="tlabels"></button></div>
+          <div class="ncl-row"><div><div class="ncl-row-title">Burn labels</div><div class="ncl-row-sub">Each line’s Z beside it, burned at that height. Off: they stay in the preview</div></div>
+            <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.t.labels}" aria-label="Burn labels" data-act="tlabels"></button></div>
         </div>`;
   }
   // ---------- Offset: the spindle-to-laser offset and the crosshair's ----------
@@ -1240,7 +1241,7 @@ export function mountApp(root, host) {
     const energy = (c) => (c.power * (c.passes || 1)) / c.speed, maxE = Math.max(...cells.map(energy));
     let html = `<rect x="${-pad / 2}" y="${-size[1] - pad / 2}" width="${size[0] + pad}" height="${size[1] + pad}" rx="${pad / 4}" fill="var(--ncl-material)" opacity=".55"/>`;
     if (isFocus()) {
-      for (const s of art) html += `<polyline points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      for (const s of art) html += `<polyline ${s.label && !S.t.labels ? 'opacity=".4" stroke-dasharray="' + (sw * 2).toFixed(2) + ' ' + (sw * 2).toFixed(2) + '" ' : ''}points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
       for (const c of cells) {
         const on = pick && pick.r === c.r;
         html += `<rect x="${-sw}" y="${-(c.y + c.h)}" width="${c.x + c.w + 2 * sw}" height="${c.h}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-0" style="cursor:pointer"><title>Z ${zLabel(c.z)} ${U()}</title></rect>`;
@@ -1257,7 +1258,7 @@ export function mountApp(root, host) {
       const on = pick && pick.r === c.r && pick.c === c.c;
       html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${c.w + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}${isThrough() ? `, ${c.passes} pass${c.passes > 1 ? 'es' : ''}` : ''}</title></rect>`;
     }
-    for (const s of art) if (s.layer === 'Labels') html += `<polyline points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    for (const s of art) if (s.layer === 'Labels') html += `<polyline ${!S.t.labels ? 'opacity=".4" stroke-dasharray="' + (sw * 2).toFixed(2) + ' ' + (sw * 2).toFixed(2) + '" ' : ''}points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
     el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => energy(p) - energy(q)).map((c) => ({ x: c.x, y: -(c.y + c.w), w: c.w, h: c.w })), pad, size);
   }
   // The first time each test is shown (per opening), a pointer shows that
