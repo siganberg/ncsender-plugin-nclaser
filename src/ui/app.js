@@ -193,6 +193,9 @@ export function mountApp(root, host) {
   const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
   const materials = () => N.MATERIALS.concat(ownMaterials());
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
+  // A material's name as Calibrate saves it: a preset's own name, a starting
+  // point's with its thickness ("Plywood 3 mm", not "Slate engrave")
+  const materialName = (m) => (m.preset || !/\d/.test(m.sub || '') ? m.name : `${m.name} ${m.sub}`);
   // The laser burning the job (the Tool Library's), on the firmware's laser spindle
   const profile = () => S.lasers?.find((l) => l.id === S.laserId) || null;
   // The laser's name beside presets and the focus only when there is a choice
@@ -522,7 +525,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-grow">
         <div class="ncl-card">
           <div class="ncl-row"><div><div class="ncl-label">Material</div><div class="ncl-row-sub">Sets speed, power and passes for every layer</div></div>
-            <button class="ncl-btn muted ncl-btn-sm" type="button" data-act="test">${ICONS.grid}<span>Calibrate</span></button></div>
+            <button class="ncl-btn muted ncl-btn-sm" type="button" data-act="test" data-from="material">${ICONS.grid}<span>Calibrate</span></button></div>
           ${ownMaterials().length ? `<div class="ncl-row-sub">Your presets${whichLaser()}, from Calibrate</div>${materialButtons(ownMaterials(), 'fit')}
             <div class="ncl-row-sub">Starting points</div>` : '<div class="ncl-row-sub">Starting points only: Calibrate finds the settings for your laser.</div>'}
           ${materialButtons(N.MATERIALS)}
@@ -1489,7 +1492,10 @@ export function mountApp(root, host) {
       case 'play': sim.toggle(); return;
       case 'load': return loadProgram(t);
       case 'save': return saveProgram(t);
-      case 'test': S.view = 'test'; buildTest(); render(); return recheck();
+      case 'test':
+        // from the Material card: the test is named after the picked material
+        if (d.from === 'material') { S.t.material = materialName(mat()); rememberTest(); }
+        S.view = 'test'; buildTest(); render(); return recheck();
       case 'wizard': return go(S.step);
       case 'alllayers': S.focus = null; render(); return;
       case 'tlabels': S.t.labels = !S.t.labels; return testChanged();
