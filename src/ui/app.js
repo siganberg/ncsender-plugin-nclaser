@@ -702,7 +702,7 @@ export function mountApp(root, host) {
         </div>
         <div class="ncl-card ncl-wide">
           <div><div class="ncl-row-title">Frame the job</div><div class="ncl-row-sub">Moves the head around the outline ${frameBeamNote()} (Frame power, in the laser card)${frameZ() != null ? `, at focus Z ${zLabel(frameZ())} ${U()}` : ''}, so you can check it fits the material.</div></div>
-          <button class="ncl-btn ${S.framing ? 'run' : ''}" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
+          <button class="ncl-btn ${S.framing ? 'run' : ''}" type="button" data-act="frame"${frameFires() ? ` data-hold title="Hold for a second: framing fires the laser at ${framePct()}%"` : ''} ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : frameFires() ? 'Hold to frame' : 'Frame'}</span></button>
           ${!S.m.connected ? '<div class="ncl-row-sub">Connect to the machine to frame.</div>' : ''}
         </div>
       </div>
@@ -996,7 +996,7 @@ export function mountApp(root, host) {
           <div class="ncl-label">Start from</div>
           <div class="ncl-start-row">
             <div class="ncl-seg">${[['laser', 'Laser position'], ['zero', 'Work zero']].map(([k, t]) => `<button type="button" class="${S.t.origin === k ? 'sel' : ''}" data-torigin="${k}">${t}</button>`).join('')}</div>
-            <button class="ncl-btn muted" type="button" data-act="frame" ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : 'Frame'}</span></button>
+            <button class="ncl-btn muted" type="button" data-act="frame"${frameFires() ? ` data-hold title="Hold for a second: framing fires the laser at ${framePct()}%"` : ''} ${S.m.connected && !S.framing ? '' : 'disabled'}>${ICONS.frame}<span>${S.framing ? 'Framing…' : frameFires() ? 'Hold to frame' : 'Frame'}</span></button>
           </div>
           <div class="ncl-row-sub">The test’s front-left corner goes there. ${op === 'focus' ? (ladderAbs() ? `With Z0 at the stock top, it goes to Z ${zLabel(S.t.ops.focus.zFrom)} ${U()} there first.` : 'Put the laser at Z0 over the scrap first.') : testHeights(op)}</div>
         </div>
@@ -1572,7 +1572,11 @@ export function mountApp(root, host) {
       case 'rotate': S.place.rot = (S.place.rot + 90) % 360; return changed();
       case 'mirror': S.place.mirror = !S.place.mirror; return changed();
       case 'center': return centerOnBed();
-      case 'frame': return frame();
+      case 'frame':
+        // with the beam on, only a held press frames (holdStart); a tap says so
+        if (Date.now() - hold.done < 1500) return;
+        if (frameFires()) return flash(`Hold Frame for a second: it fires the laser at ${framePct()}%.`);
+        return frame();
       case 'recheck': return recheck().then(() => { render(); flash(laserBlock() ? 'Still the spindle: turn on Laser Mode in ncSender.' : 'The laser is selected.'); });
       case 'play': sim.toggle(); return;
       case 'load': return loadProgram(t);
@@ -1787,6 +1791,29 @@ export function mountApp(root, host) {
   // The height framing traces at: the focus height when programs go there
   // (Go to focus Z first), as the job's engraving would; else where it is
   const frameZ = () => { const z = S.view === 'test' ? (isFocus() ? null : testFocusZ()) : focusZ(); return Number.isFinite(z) ? z : null; };
+  // Whether framing turns the beam on: then the button must be held
+  const frameFires = () => S.m.laserMode !== false && framePct() > 0;
+  const HOLD_MS = 1000;
+  const hold = { t0: 0, raf: 0, done: 0 };
+  const holdPaint = (f) => root.querySelectorAll('[data-act="frame"][data-hold]').forEach((b) => b.style.setProperty('--hold', String(f)));
+  function holdStop() { cancelAnimationFrame(hold.raf); hold.t0 = 0; holdPaint(0); }
+  function holdStart() {
+    if (hold.t0 || S.framing) return;
+    hold.t0 = performance.now();
+    const tick = () => {
+      if (!hold.t0) return;
+      const f = Math.min(1, (performance.now() - hold.t0) / HOLD_MS);
+      holdPaint(f);
+      if (f >= 1) { holdStop(); hold.done = Date.now(); frame(); return; }
+      hold.raf = requestAnimationFrame(tick);
+    };
+    hold.raf = requestAnimationFrame(tick);
+  }
+  root.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-act="frame"][data-hold]'); if (b && !b.disabled && e.button === 0) holdStart(); });
+  for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, holdStop);
+  root.addEventListener('pointerout', (e) => { if (hold.t0 && e.target.closest('[data-act="frame"]') && !e.target.closest('[data-act="frame"]').contains(e.relatedTarget)) holdStop(); });
+  root.addEventListener('keydown', (e) => { const b = e.target.closest?.('[data-act="frame"][data-hold]'); if (b && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); if (!e.repeat && !b.disabled) holdStart(); } });
+  root.addEventListener('keyup', (e) => { if (e.target.closest?.('[data-act="frame"][data-hold]') && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); holdStop(); } });
   async function frame() {
     await readMachine();
     if (!/idle/i.test(S.m.status)) return flash(`The machine is ${S.m.status || 'busy'}. Frame when it is idle.`);

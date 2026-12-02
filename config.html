@@ -93,6 +93,9 @@
   .ncl-seg button { flex: 1; padding: 8px 12px !important; min-height: 40px; border: 0 !important; border-radius: 8px !important; background: transparent !important; color: var(--color-text-secondary) !important; font-weight: 600 !important; font-size: 13px !important; white-space: nowrap; }
   .ncl-seg button.sel { background: var(--color-accent) !important; color: #fff !important; }
   .ncl-glass { background: color-mix(in srgb, var(--color-surface) 85%, transparent); backdrop-filter: blur(6px); }
+  /* Frame with the beam on: hold it; the bar fills as it's held */
+  .ncl-btn[data-hold] { position: relative; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .ncl-btn[data-hold]::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: calc(var(--hold, 0) * 100%); background: #ff3b6b; pointer-events: none; }
   .ncl-btn { padding: 11px 16px !important; border: 0 !important; border-radius: 10px !important; background: var(--color-accent) !important; color: #fff !important; font-weight: 700 !important; font-size: 14px !important; display: inline-flex; align-items: center; gap: 8px; justify-content: center; }
   .ncl-btn.muted { background: var(--color-surface-muted) !important; color: var(--color-text-primary) !important; font-weight: 600 !important; }
   .ncl-card .ncl-btn.muted { background: var(--color-surface) !important; }
@@ -328,7 +331,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx68wrmr';
+  var BUILD = '0.1.0-mx69hiwr';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');
