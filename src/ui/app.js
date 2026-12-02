@@ -9,7 +9,7 @@ import * as store from './store.js';
 import { wireUnitFields, wireSteppers, parseUnitValue, unitValueProblem } from 'ncsender-unit-input';
 
 const STEPS = ['Artwork', 'Layers', 'Place', 'Preview & Load'];
-const VECTOR = /\.(dxf|svg|pdf|ai)$/i;
+const VECTOR = /\.(dxf|svg|pdf|ai|burn)$/i;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -157,7 +157,7 @@ export function mountApp(root, host) {
   async function openFile(file, last = null) {
     if (!file && !last) return;
     const name = last ? last.name : file.name;
-    if (!VECTOR.test(name)) { S.error = /\.(png|jpe?g|bmp|gif|webp)$/i.test(name) ? 'Photos and other images are not supported yet. Open a DXF, SVG, PDF or AI file.' : 'Open a DXF, SVG, PDF or AI file.'; render(); return; }
+    if (!VECTOR.test(name)) { S.error = /\.(png|jpe?g|bmp|gif|webp)$/i.test(name) ? 'Photos and other images are not supported yet. Open a DXF, SVG, PDF, AI or BurnCraft (.burn) file.' : 'Open a DXF, SVG, PDF, AI or BurnCraft (.burn) file.'; render(); return; }
     S.loading = `Reading ${name}…`; S.error = ''; S.step = 1; S.maxStep = 1;
     render();
     try {
@@ -165,6 +165,7 @@ export function mountApp(root, host) {
       const ext = name.split('.').pop().toLowerCase();
       let r;
       if (ext === 'dxf') r = N.readDxf(new TextDecoder().decode(bytes));
+      else if (ext === 'burn') r = await N.readBurn(new Uint8Array(bytes.slice(0)));
       else if (ext === 'svg') r = readSvg(new TextDecoder().decode(bytes));
       else r = await N.readPdf(new Uint8Array(bytes.slice(0)), await loadPdfjs(host));
       const joined = N.joinPaths(r.shapes);
@@ -173,11 +174,22 @@ export function mountApp(root, host) {
       S.info = { units: r.units, skipped: r.skipped || {}, joined: joined.joined, pages: r.pages || 1, size: bytes.byteLength, ext };
       S.file = { name, bytes: bytes.slice(0) };
       S.layers = N.buildLayers(S.art);
+      // BurnCraft: its layers' names (on the shapes) and what each does; its
+      // speeds and powers only with Speeds from BurnCraft on
+      S.fileLayers = r.layers || null;
+      if (S.fileLayers) for (const L of S.layers) {
+        const fl = fileLayer(L);
+        if (!fl) continue;
+        L.mode = fl.mode === 'Fill' && !L.closed ? 'Line' : fl.mode;
+        if (fl.mode !== 'Fill') L.role = fl.role;
+        if (fl.tabs) L.tabs = { ...fl.tabs };
+      }
       if (last?.layers) for (const L of S.layers) { const o = last.layers.find((x) => x.color === L.color); if (o) Object.assign(L, pick(o)); }
       else {
         // inch users: line spacing and overscan in round inches
         if (S.units === 'in') for (const L of S.layers) { L.interval = 0.004 * 25.4; L.overscan = 0.1 * 25.4; }
         applyMat(S.layers);
+        for (const L of S.layers) if (L.tabs?.on && !Number.isFinite(L.tabs.power)) L.tabs.power = tabPowerFor(L);
       }
       if (last) {
         S.material = last.material || S.material; S.air = last.air ?? S.air; Object.assign(S.place, last.place || {});
@@ -202,7 +214,15 @@ export function mountApp(root, host) {
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
   // A layer's own preset (L.matId), else the Material card's
   const layerMat = (L) => (L.matId && materials().find((x) => x.id === L.matId)) || mat();
-  const applyMat = (layers) => { for (const L of layers) N.applyMaterial([L], layerMat(L)); };
+  // A layer's settings: its own preset; else the file's (BurnCraft, with
+  // Speeds from BurnCraft on); else the Material card's
+  const fileFeedsOn = () => S.own?.fileFeeds === true;
+  const fileLayer = (L) => S.fileLayers?.find((f) => f.color === L.color) || null;
+  function applyFile(L, fl) {
+    for (const k of ['speed', 'power', 'passes', 'interval', 'angle']) if (Number.isFinite(fl[k]) && fl[k] > (k === 'angle' ? -1 : 0)) L[k] = fl[k];
+    if (typeof fl.bidir === 'boolean') L.bidir = fl.bidir;
+  }
+  const applyMat = (layers) => { for (const L of layers) { const fl = !L.matId && fileFeedsOn() && fileLayer(L); if (fl) applyFile(L, fl); else N.applyMaterial([L], layerMat(L)); } };
   // A material's name as Calibrate saves it: a preset's own name, a starting
   // point's with its thickness ("Plywood 3 mm", not "Slate engrave")
   const materialName = (m) => (m.preset || !/\d/.test(m.sub || '') ? m.name : `${m.name} ${m.sub}`);
@@ -354,7 +374,7 @@ export function mountApp(root, host) {
     const step = S.step, testing = S.view === 'test';
     const title = testing ? 'Calibrate the laser' : [S.art ? 'Your artwork' : 'Open your artwork', 'Choose what each colour does', 'Place it on the material', 'Watch it burn, then load it'][step - 1];
     const ledeW = [
-      'A DXF, SVG, PDF or AI file drawn to size. Each colour becomes a layer you can cut, score or engrave.',
+      'A DXF, SVG, PDF, AI or BurnCraft (.burn) file drawn to size. Each colour becomes a layer you can cut, score or engrave.',
       'Pick the material, then fine-tune speed, power and passes per layer.',
       'Size it, move it and frame it so you know it fits before the beam fires.',
       'A run of the job in the order the laser will do it, with the time it will take.',
@@ -428,7 +448,7 @@ export function mountApp(root, host) {
 
   // ---------- step 1 ----------
   function stepArt() {
-    const input = '<input type="file" data-file accept=".dxf,.svg,.pdf,.ai" hidden>';
+    const input = '<input type="file" data-file accept=".dxf,.svg,.pdf,.ai,.burn" hidden>';
     const err = S.error ? hint('bad', ICONS.warn, esc(S.error)) : '';
     if (!S.art) {
       return `<div class="ncl-col ncl-grow">
@@ -568,6 +588,8 @@ export function mountApp(root, host) {
           ${ownMaterials().length ? `<div class="ncl-row-sub">Your presets${whichLaser()}, from Calibrate</div>${materialButtons(ownMaterials(), 'fit')}
             <div class="ncl-row-sub">Starting points</div>` : '<div class="ncl-row-sub">Starting points only: Calibrate finds the settings for your laser.</div>'}
           ${materialButtons(N.MATERIALS)}
+          ${S.fileLayers ? `<div class="ncl-row"><div><div class="ncl-row-title">Speeds from BurnCraft</div><div class="ncl-row-sub">${fileFeedsOn() ? 'Speed, power, passes and line spacing as saved in the .burn file, for the layers that follow the card' : 'Off: the material above sets them. On: as saved in the .burn file'}</div></div>
+            <button class="ncl-toggle" type="button" role="switch" aria-checked="${fileFeedsOn()}" aria-label="Speeds from BurnCraft" data-act="filefeeds"></button></div>` : ''}
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
       </div>
@@ -1577,7 +1599,13 @@ export function mountApp(root, host) {
       return changed();
     }
     if (d.airout) return saveAirOutput(d.airout);
-    if (d.material) { S.material = d.material; applyMat(S.layers.filter((L) => !L.matId)); return changed(); }
+    if (d.material) {
+      // a material picked: it sets the layers that follow the card, the file's speeds off
+      S.material = d.material;
+      const go = () => { applyMat(S.layers.filter((L) => !L.matId)); changed(); };
+      if (S.fileLayers && fileFeedsOn()) return writeOwn((fresh) => ({ ...fresh, fileFeeds: false })).then(go, (e2) => { flash(`Couldn’t save it: ${e2.message}`); go(); });
+      return go();
+    }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; if (d.role) L.role = d.role; S.focus = L.id; applyMat([L]); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
     if (d.tabs) { const L = layerById(d.tabs); L.tabs = { count: 4, width: 2, ...(L.tabs || {}), on: !L.tabs?.on }; if (!Number.isFinite(L.tabs.power)) L.tabs.power = tabPowerFor(L); return changed(); }
@@ -1600,6 +1628,7 @@ export function mountApp(root, host) {
       case 'recheck': return recheck().then(() => { render(); flash(laserBlock() ? 'Still the spindle: turn on Laser Mode in ncSender.' : 'The laser is selected.'); });
       case 'play': sim.toggle(); return;
       case 'load': return loadProgram(t);
+      case 'filefeeds': return writeOwn((fresh) => ({ ...fresh, fileFeeds: !fileFeedsOn() })).then(() => { applyMat(S.layers.filter((L) => !L.matId)); changed(); }, (e2) => flash(`Couldn’t save it: ${e2.message}`));
       case 'savefiles': return writeOwn((fresh) => ({ ...fresh, saveToFiles: !saveOn() })).then(() => render(), (e2) => flash(`Couldn’t save the setting: ${e2.message}`));
       case 'test':
         // from the Material card: the test is named after the picked material

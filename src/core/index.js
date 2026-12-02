@@ -12,4 +12,5 @@ export * as units from './units.js';
 export * as color from './color.js';
 export * as air from './air.js';
 export { readPdf } from './pdf.js';
+export { readBurn, burnShapePaths, burnColor } from './burn.js';
 export * as motion from './motion.js';
