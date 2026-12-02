@@ -121,6 +121,13 @@
   .ncl-view > svg, .ncl-view > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: pan-x pan-y; }
   .ncl-view [data-drag] { touch-action: none; }
   .ncl-ov { position: absolute; display: flex; gap: 6px; pointer-events: none; }
+  /* Enlarge a preview: the corner button, then the full-screen view */
+  .ncl-enlarge { position: absolute; right: 10px; bottom: 10px; width: 36px; height: 36px; padding: 0 !important; border: 0 !important; border-radius: 9px !important; background: color-mix(in srgb, var(--color-surface) 85%, transparent) !important; color: var(--color-text-primary) !important; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.25); z-index: 2; }
+  .ncl-zoom { position: fixed; inset: 0; z-index: 10000; background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--color-surface-muted) 70%, #6f8aa8) 0%, var(--color-surface-muted) 75%); }
+  .ncl-zoom > svg { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  .ncl-zoom > svg:active { cursor: grabbing; }
+  .ncl-zoom-bar { position: absolute; top: 14px; right: 14px; display: flex; gap: 6px; }
+  .ncl-zoom-bar button { min-width: 44px; height: 44px; padding: 0 12px !important; border: 0 !important; border-radius: 10px !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; font-size: 18px !important; font-weight: 700 !important; display: grid; place-items: center; box-shadow: 0 1px 4px rgba(0,0,0,.3); }
   .ncl-ov > * { pointer-events: auto; }
   .ncl-ov.tl { left: 12px; top: 12px; flex-direction: column; align-items: flex-start; }
   .ncl-ov.tr { right: 12px; top: 12px; }
@@ -335,7 +342,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx6bwn8n';
+  var BUILD = '0.1.0-mx6c06c9';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

@@ -16,6 +16,7 @@ const clock = (sec) => { const s = Math.max(0, Math.round(sec)); return s >= 360
 const svg = (body, size = 18, extra = '') => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ${extra}>${body}</svg>`;
 const ICONS = {
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+  enlarge: svg('<path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/>', 16),
   next: svg('<path d="M9 6l6 6-6 6"/>', 16, 'stroke-width="2.4"'),
   upload: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', 28),
   uploadSm: svg('<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', 20),
@@ -415,7 +416,7 @@ export function mountApp(root, host) {
     const again = refocus && root.querySelector(`input${refocus}`);
     if (again) { again.focus({ preventScroll: true }); again.setSelectionRange?.(again.value.length, again.value.length); }
     if (testing) {
-      drawTest(); watchMachine(true); sim.stop();
+      drawTest(); addEnlargeButtons(); watchMachine(true); sim.stop();
       // a command waiting for Send is in view
       root.querySelector('.ncl-confirm')?.scrollIntoView({ block: 'nearest' });
       return;
@@ -426,6 +427,7 @@ export function mountApp(root, host) {
     if (step === 3) drawBed();
     watchMachine(step === 3);
     if (step === 4) startSim(); else sim.stop();
+    addEnlargeButtons();
   }
 
   function footer() {
@@ -1573,6 +1575,66 @@ export function mountApp(root, host) {
   const changed = () => { refreshJob(); render(); };
   const layerById = (id) => S.layers.find((L) => L.id === id);
 
+  // ---------- enlarge a preview: full screen, wheel / pinch zoom, drag pans ----------
+  // (as QuickCut's shape previews; a snapshot of the picture, so its own
+  // clicks, picks and drags stay on the page)
+  function addEnlargeButtons() {
+    for (const svgEl of root.querySelectorAll('.ncl-view > svg[data-art], .ncl-view > svg[data-bed], .ncl-view > svg[data-test]')) {
+      const view = svgEl.parentElement;
+      if (view.querySelector(':scope > .ncl-enlarge')) continue;
+      view.insertAdjacentHTML('beforeend', `<button class="ncl-enlarge" type="button" data-act="enlarge" title="Enlarge the preview" aria-label="Enlarge the preview">${ICONS.enlarge}</button>`);
+    }
+  }
+  function enlarge(btn) {
+    const src = btn.closest('.ncl-view')?.querySelector(':scope > svg');
+    if (!src) return;
+    const pic = src.cloneNode(true);
+    for (const a of ['data-art', 'data-bed', 'data-test']) pic.removeAttribute(a);
+    pic.querySelectorAll('[data-pick], [data-cell], [data-drag]').forEach((e) => { e.removeAttribute('data-pick'); e.removeAttribute('data-cell'); e.removeAttribute('data-drag'); });
+    pic.querySelectorAll('animate, animateTransform').forEach((a) => a.remove());
+    pic.querySelectorAll('.ncl-pickhint, .ncl-draw, .ncl-fillin').forEach((e) => e.classList.remove('ncl-draw', 'ncl-fillin'));
+    pic.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+    const base = (src.getAttribute('viewBox') || '0 0 100 100').split(/[\s,]+/).map(Number);
+    let vb = base.slice();
+    const box = document.createElement('div');
+    box.className = 'ncl-zoom';
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Enlarged preview');
+    box.innerHTML = `<div class="ncl-zoom-bar"><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="fit">Fit</button><button type="button" data-z="close" aria-label="Close">${ICONS.close}</button></div>`;
+    box.prepend(pic);
+    // the dialog's own colours and fonts: it sits inside ncLaser's wrapper
+    (root.closest('.ncl-wrapper') || root).appendChild(box);
+    const set = () => pic.setAttribute('viewBox', vb.map((v) => +v.toFixed(4)).join(' '));
+    const at = (cx, cy) => { const m = pic.getScreenCTM(); if (!m) return [vb[0] + vb[2] / 2, vb[1] + vb[3] / 2]; const p = new DOMPoint(cx, cy).matrixTransform(m.inverse()); return [p.x, p.y]; };
+    const zoom = (f, cx, cy) => {
+      const w = Math.min(base[2] * 1.5, Math.max(base[2] / 60, vb[2] / f)), k = w / vb[2];
+      const [px, py] = cx == null ? [vb[0] + vb[2] / 2, vb[1] + vb[3] / 2] : at(cx, cy);
+      vb = [px - (px - vb[0]) * k, py - (py - vb[1]) * k, vb[2] * k, vb[3] * k]; set();
+    };
+    const close = () => { box.remove(); document.removeEventListener('keydown', onKey, true); btn.focus?.(); };
+    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } else if (e.key === '+' || e.key === '=') zoom(1.25); else if (e.key === '-') zoom(1 / 1.25); else if (e.key === '0') { vb = base.slice(); set(); } };
+    document.addEventListener('keydown', onKey, true);
+    box.addEventListener('click', (e) => { const z = e.target.closest('[data-z]')?.dataset.z; if (z === 'close') close(); else if (z === 'in') zoom(1.4); else if (z === 'out') zoom(1 / 1.4); else if (z === 'fit') { vb = base.slice(); set(); } });
+    pic.addEventListener('wheel', (e) => { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+    const pts = new Map();
+    let last = null;
+    pic.addEventListener('pointerdown', (e) => { pic.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); last = null; });
+    pic.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      const prev = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pts.size === 1) {
+        const m = pic.getScreenCTM(); if (!m) return;
+        vb[0] -= (e.clientX - prev[0]) / m.a; vb[1] -= (e.clientY - prev[1]) / m.d; set();
+      } else if (pts.size === 2) {
+        const [p1, p2] = [...pts.values()], d = Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);
+        if (last) zoom(d / last, (p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2);
+        last = d;
+      }
+    });
+    const up = (e) => { pts.delete(e.pointerId); last = null; };
+    pic.addEventListener('pointerup', up); pic.addEventListener('pointercancel', up);
+    set();
+    box.querySelector('[data-z="close"]').focus();
+  }
   root.addEventListener('click', (e) => {
     // a line in the Layers preview picks its layer and shows its settings
     const pk = e.target.closest('[data-pick]');
@@ -1629,6 +1691,7 @@ export function mountApp(root, host) {
       case 'play': sim.toggle(); return;
       case 'load': return loadProgram(t);
       case 'filefeeds': return writeOwn((fresh) => ({ ...fresh, fileFeeds: !fileFeedsOn() })).then(() => { applyMat(S.layers.filter((L) => !L.matId)); changed(); }, (e2) => flash(`Couldn’t save it: ${e2.message}`));
+      case 'enlarge': return enlarge(t);
       case 'savefiles': return writeOwn((fresh) => ({ ...fresh, saveToFiles: !saveOn() })).then(() => render(), (e2) => flash(`Couldn’t save the setting: ${e2.message}`));
       case 'test':
         // from the Material card: the test is named after the picked material
