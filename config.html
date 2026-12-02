@@ -232,6 +232,7 @@
   .ncl-layer.focus { border-color: var(--lc); }
   .ncl-layer.off { opacity: .6; }
   .ncl-layer-head { display: flex; align-items: center; gap: 12px; }
+  .ncl-layer-save { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 10px; }
   /* the name and its line shorten with an ellipsis (full text as a tip) so
      the settings menu and the mode buttons keep their width */
   .ncl-layer-title { flex: 1 1 auto; min-width: 0; }
@@ -346,7 +347,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mx6cm763';
+  var BUILD = '0.1.0-mx6ddedb';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');

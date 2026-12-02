@@ -657,6 +657,40 @@ export function mountApp(root, host) {
     if (!sc || !(sc[0] > 0)) return 5;
     return Math.max(1, Math.min(L.power || 100, Math.round((sc[1] * (L.speed || sc[0])) / sc[0] * 10) / 10));
   }
+  // A layer changed from its preset (or starting point): save the change to
+  // that preset, for this layer's operation; a starting point becomes a
+  // preset of your own with its name
+  const layerOp = (L) => (L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score');
+  function layerChanged(L) {
+    if (L.mode === 'Off') return false;
+    const m = layerMat(L), v = m[L.mode === 'Fill' ? 'fill' : L.role === 'cut' ? 'cut' : 'score'];
+    if (!v) return true;
+    const near = (a, b) => Math.abs((+a || 0) - (+b || 0)) < 1e-6;
+    return !near(v[0], L.speed) || !near(v[1], L.power) || !near(v[2], L.passes) || (L.mode === 'Fill' && m.interval > 0 && !near(m.interval, L.interval));
+  }
+  function layerSaveLine(L) {
+    if (fileFeedsOn() && !L.matId && fileLayer(L)) return '';
+    if (!layerChanged(L)) return '';
+    const m = layerMat(L), name = m.preset ? m.name : materialName(m);
+    return `<div class="ncl-layer-save"><span class="ncl-row-sub">${m[L.mode === 'Fill' ? 'fill' : L.role === 'cut' ? 'cut' : 'score'] ? `Changed from ${esc(name)}` : `${esc(name)} has no ${layerOp(L)} setting yet`}</span>
+      <button class="ncl-btn muted ncl-btn-sm" type="button" data-savelayer="${L.id}">${m.preset ? `Save to ${esc(name)}` : `Save as preset: ${esc(name)}`}</button></div>`;
+  }
+  async function saveLayerPreset(L, btn) {
+    const m = layerMat(L), name = m.preset ? m.name : materialName(m), op = layerOp(L);
+    if (btn) btn.disabled = true;
+    try {
+      const old = (S.presets || []).find((q) => q.op === op && (q.laserId || null) === (profile()?.id || null) && q.material.toLowerCase() === name.toLowerCase());
+      const preset = N.makePreset({ material: name, op, power: L.power, speed: L.speed, passes: L.passes, interval: L.interval, focusZ: old?.focusZ ?? null, laser: profile(), range: range() });
+      await writePresets((saved) => N.addPreset(saved, preset));
+      // a starting point saved: the layer now follows your preset of that name
+      if (!m.preset) L.matId = 'nl:' + name.toLowerCase();
+      flash(`Saved: ${name}, ${op} at ${preset.power}% and ${speedOut(preset.feed)} ${speedUnit()}${preset.passes > 1 ? `, ${preset.passes} passes` : ''}.`);
+      changed();
+    } catch (e) {
+      if (btn) btn.disabled = false;
+      flash(`Couldn’t save the preset: ${e.message}`);
+    }
+  }
   function tabsCard(L, at) {
     const tb = L.tabs || {};
     return `<div class="ncl-extra" title="Short stretches of the outer outlines that hold the part in the sheet: beam off on the first passes, scored at Tab power on the last. Holes still cut through">
@@ -695,7 +729,7 @@ export function mountApp(root, host) {
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
           <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="any" value="${L.power}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
-        </div>${L.mode === 'Line' && L.role === 'cut' && L.closed ? tabsCard(L, at) : ''}${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
+        </div>${L.mode === 'Line' && L.role === 'cut' && L.closed ? tabsCard(L, at) : ''}<div data-saveline="${L.id}">${layerSaveLine(L)}</div>${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
       </div>`;
   }
 
@@ -1674,6 +1708,7 @@ export function mountApp(root, host) {
     }
     if (d.mode) { const L = layerById(d.layer); L.mode = d.mode; if (d.role) L.role = d.role; S.focus = L.id; applyMat([L]); return changed(); }
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
+    if (d.savelayer) return saveLayerPreset(layerById(d.savelayer), t);
     if (d.tabs) { const L = layerById(d.tabs); L.tabs = { count: 4, width: 2, ...(L.tabs || {}), on: !L.tabs?.on }; if (!Number.isFinite(L.tabs.power)) L.tabs.power = tabPowerFor(L); return changed(); }
     if (d.autoos) { const L = layerById(d.autoos); L.overscanAuto = true; autoOverscan(L); return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
@@ -1752,6 +1787,7 @@ export function mountApp(root, host) {
     if (f) { f.value = L.power; f.removeAttribute('aria-invalid'); }
     const bar = root.querySelector(`[data-powerbar="${L.id}"]`);
     if (bar) { bar.querySelector('label').textContent = `${L.power}% = S${sAt(L.power)}`; bar.querySelector('.ncl-power i').style.width = `${L.power}%`; }
+    refreshSaveLines();
     if (!powerRaf) powerRaf = requestAnimationFrame(() => { powerRaf = 0; redraw(); });
   });
   root.addEventListener('change', (e) => {
@@ -1826,7 +1862,10 @@ export function mountApp(root, host) {
 
   // After a typed or stepped value: the job and what shows it, without
   // rebuilding the fields (the focus, Tab and the - + buttons stay put).
+  // the layers' Save to preset lines, after a field or the slider changes
+  const refreshSaveLines = () => { for (const L of S.layers || []) { const el = root.querySelector(`[data-saveline="${L.id}"]`); if (el) el.innerHTML = layerSaveLine(L); } };
   function redraw() {
+    refreshSaveLines();
     refreshJob();
     if (S.step === 2) {
       for (const L of S.layers) {
