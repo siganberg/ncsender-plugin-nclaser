@@ -90,8 +90,13 @@ export function materialTest(p) {
   const cols = p.passesList
     ? p.passesList.map((n) => ({ power: p.powers[0], passes: Math.max(1, n), label: String(n) }))
     : p.powers.map((pw) => ({ power: pw, passes: Math.max(1, p.passes || 1), label: `${pw}%` }));
-  p.speeds.forEach((speed, r) => {
-    cols.forEach(({ power, passes }, c) => {
+  // Burned fastest row first, and in a row the least power (or passes)
+  // first: the slow, hot cells come last, when they can't scorch the rest
+  const order = p.speeds.flatMap((speed, r) => cols.map((col, c) => ({ r, c, speed, e: col.power * col.passes })))
+    .sort((a, b) => b.speed - a.speed || a.e - b.e || a.c - b.c);
+  order.forEach(({ r, c }) => {
+    const speed = p.speeds[r], { power, passes } = cols[c];
+    {
       const x = left + c * step, y = r * step, color = cellColor(r, c);
       const name = `${power}% at ${st(speed)}${p.passesList ? ` x${passes}` : ''}`;
       cells.push({ r, c, power, speed, passes, x, y, w: cell, color });
@@ -100,9 +105,9 @@ export function materialTest(p) {
         id: `T${r}-${c}`, color, show: color, name, role, test: true,
         mode: p.op === 'engrave' ? 'Fill' : 'Line', shapes: 1, closed: 1,
         speed, power, passes,
-        interval: p.interval || 0.1, angle: 0, bidir: true, overscan: p.overscanFor ? p.overscanFor(speed) : Math.min(2, cell / 4),
+        interval: p.interval || 0.1, angle: 0, bidir: true, overscan: p.overscanFor ? p.overscanFor(speed) : Math.min(2, cell / 4), burn: 0,
       });
-    });
+    }
   });
   // Labels: each row's speed on its left, each column's power above it (as
   // tall as fits the column: 100% is nearly four characters wide)
@@ -120,7 +125,7 @@ export function materialTest(p) {
   for (const pts of labels) art.push({ pts, closed: false, color: LABELS, layer: 'Labels' });
   layers.push({
     id: 'TL', color: LABELS, show: '#9b6bf2', name: 'Labels', role: 'score', test: true, mode: 'Line', shapes: labels.length, closed: 0,
-    speed: p.labelSpeed, power: p.labelPower, passes: 1, interval: 0.1, angle: 0, bidir: true, overscan: 0,
+    speed: p.labelSpeed, power: p.labelPower, passes: 1, interval: 0.1, angle: 0, bidir: true, overscan: 0, burn: 1,
   });
   // Labels can reach past the grid (a wide 100% over the last column, a
   // narrow speed): X0 Y0 is the corner of everything, so the cells the

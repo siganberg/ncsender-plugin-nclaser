@@ -37,13 +37,20 @@ test('everything sits right of and above X0 Y0; the size covers it', () => {
   assert.ok(b.x1 <= t.size[0] + 1e-6 && b.y1 <= t.size[1] + 1e-6, JSON.stringify([b, t.size]));
 });
 
-test('scoring and cutting outline the cells; cuts burn last, after the scored labels', () => {
+test('scoring and cutting outline the cells; fastest row first, least power first, labels last', () => {
   const s = grid('score');
   assert.ok(s.layers.filter((L) => L.id !== 'TL').every((L) => L.mode === 'Line' && L.role === 'score'));
   const c = grid('cut');
   assert.ok(c.layers.filter((L) => L.id !== 'TL').every((L) => L.mode === 'Line' && L.role === 'cut'));
-  const order = N.burnOrder(c.layers).map((L) => L.id);
-  assert.equal(order[0], 'TL', 'labels before the cells fall out');
+  for (const t of [s, c, grid('engrave')]) {
+    const order = N.burnOrder(t.layers);
+    assert.equal(order.at(-1).id, 'TL', 'labels last');
+    assert.deepEqual(order.slice(0, -1).map((L) => [L.speed, L.power]),
+      [[3000, 10], [3000, 30], [3000, 50], [1000, 10], [1000, 30], [1000, 50]], 'fastest row first, then by power');
+  }
+  // the speeds' order in the grid doesn't matter
+  const rev = N.burnOrder(grid('cut', { speeds: [3000, 1000], powers: [50, 10] }).layers).map((L) => [L.speed, L.power]);
+  assert.deepEqual(rev.slice(0, -1), [[3000, 10], [3000, 50], [1000, 10], [1000, 50]]);
 });
 
 test('the planned test burns each cell at its power: S per column', () => {
@@ -147,14 +154,15 @@ test('the other tests and artwork never move Z on their own', () => {
   assert.equal(zMoves(N.gcode(job, {})).length, 0);
 });
 
-test('cut-through: one power, passes across, each cell cut its own number of times, labels scored first', () => {
+test('cut-through: one power, passes across, each cell cut its own number of times, fewest passes first, labels last', () => {
   const t = N.materialTest({ op: 'through', powers: [90], passesList: [1, 2, 3], speeds: [200, 500], cell: 10, gap: 0, interval: 0.1, labelPower: 20, labelSpeed: 500 });
   assert.equal(t.gap, 1, 'cut cells keep a gap');
   const cells = t.layers.filter((L) => L.id !== 'TL');
   assert.deepEqual(cells.map((L) => [L.power, L.passes, L.role]).slice(0, 3), [[90, 1, 'cut'], [90, 2, 'cut'], [90, 3, 'cut']]);
-  assert.deepEqual(t.cells.map((c) => c.passes), [1, 2, 3, 1, 2, 3]);
+  assert.deepEqual(t.cells.map((c) => [c.speed, c.passes]), [[500, 1], [500, 2], [500, 3], [200, 1], [200, 2], [200, 3]]);
   const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
-  assert.equal(job.layers[0].L.id, 'TL', 'labels before the cells fall out');
+  assert.equal(job.layers.at(-1).L.id, 'TL', 'labels last');
+  assert.deepEqual(job.layers.slice(0, -1).map(({ L }) => [L.speed, L.passes]), [[500, 1], [500, 2], [500, 3], [200, 1], [200, 2], [200, 3]]);
   // a cell of n passes goes round its square n times: 4 sides each
   for (const { L, moves } of job.layers) if (L.id !== 'TL') assert.equal(moves.filter((m) => !m.r).length, 4 * L.passes, L.name);
   const g = N.gcode(job, { sMax: 1000 });

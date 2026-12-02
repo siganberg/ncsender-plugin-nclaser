@@ -71,7 +71,9 @@ export function buildLayers(shapes) {
 // Burn order: engrave, then score, then cut; the order of the file inside each.
 export const ROLE_ORDER = { fill: 0, score: 1, cut: 2 };
 export function burnOrder(layers) {
-  const rank = (L) => (L.mode === 'Fill' ? 0 : L.role === 'cut' ? 2 : 1);
+  // L.burn (a test's cells, then its labels) overrides the usual
+  // engrave, score, cut order
+  const rank = (L) => (Number.isFinite(L.burn) ? L.burn : L.mode === 'Fill' ? 0 : L.role === 'cut' ? 2 : 1);
   return layers.filter((L) => L.mode !== 'Off').map((L, i) => ({ L, i })).sort((a, b) => rank(a.L) - rank(b.L) || a.i - b.i).map((x) => x.L);
 }
 
