@@ -56,6 +56,8 @@ export function outputLine(out, on) {
 //   travelFirst (the job starts away from the head, at work zero or a bed
 //   point: the head may be parked anywhere, so it goes over the start at
 //   the height it's at, then down to focusZ, or Z0 without one),
+//   cutOffset (mm: cut layers burn this far from the others' height, the
+//   focus height or Z0; negative is lower, focus into the material),
 //   zUp (the focus ladder: each layer's z is reached by a relative move up,
 //   G91 G0 Z+step, so the program can only ever go up from wherever the head
 //   starts, run now or saved and run later; a move down throws) }
@@ -81,6 +83,15 @@ export function gcode(job, opts = {}) {
   if (Number.isFinite(opts.focusZ)) note(`Focus: the laser goes to Z${f3(opts.focusZ)}, measured from work Z0 at the stock top with the laser (as the focus ladder).`);
   else if (opts.travelFirst) note('The laser goes to Z0 (the stock top, as set with the laser) at the start, beam off.');
   if (opts.travelFirst) note('It goes over the start first at the height it is at, then down.');
+  const cutOff = Number.isFinite(opts.cutOffset) && opts.cutOffset !== 0 && !opts.zUp ? opts.cutOffset : 0;
+  const baseZ = Number.isFinite(startZ) ? startZ : 0;
+  if (cutOff) {
+    note(`Cut focus: cuts burn at Z${f3(baseZ + cutOff)}, ${f3(Math.abs(cutOff))} mm ${cutOff < 0 ? 'lower' : 'higher'} than the rest (Z${f3(baseZ)}).`);
+    if (!Number.isFinite(startZ)) note('Start with the laser at Z0: the heights are measured from there.');
+    if (baseZ + cutOff < 0) note('Cuts go below Z0: Z0 must be the laser in focus on the stock, not touching it.');
+  }
+  // a layer's own z (the focus ladder), else the cut focus for cuts
+  const zFor = (L) => (Number.isFinite(L.z) ? L.z : !cutOff ? null : L.role === 'cut' && L.mode !== 'Fill' ? baseZ + cutOff : baseZ);
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
   const first = opts.travelFirst ? job.layers.find((l) => l.moves.length)?.moves[0] : null;
@@ -94,13 +105,14 @@ export function gcode(job, opts = {}) {
     if (!moves.length) continue;
     note(`${L.name}: ${L.mode === 'Fill' ? 'engrave' : L.role === 'cut' ? 'cut' : 'score'}, ${L.speed} mm/min, ${L.power}%, ${L.passes} pass${L.passes > 1 ? 'es' : ''}`);
     // A layer at its own height (the focus ladder): Z with the beam off
-    if (Number.isFinite(L.z) && L.z !== lastZ) {
+    const lz = zFor(L);
+    if (Number.isFinite(lz) && lz !== lastZ) {
       if (opts.zUp) {
-        const dz = L.z - lastZ;
-        if (!(dz > 0)) throw new Error(`the focus ladder only moves up (Z${f3(lastZ)} to Z${f3(L.z)})`);
+        const dz = lz - lastZ;
+        if (!(dz > 0)) throw new Error(`the focus ladder only moves up (Z${f3(lastZ)} to Z${f3(lz)})`);
         out.push(`G91 G0 Z${f3(dz)} S0`, 'G90');
-      } else out.push(`G0 Z${f3(L.z)} S0`);
-      lastZ = L.z; lastS = 0;
+      } else out.push(`G0 Z${f3(lz)} S0`);
+      lastZ = lz; lastS = 0;
     }
     for (const m of moves) {
       if (m.r) {

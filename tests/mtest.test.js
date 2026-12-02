@@ -207,3 +207,22 @@ test('a job started away from the head goes over the start, then down to Z0 or t
   assert.ok(!lines({}).some((l) => /^G0 Z/.test(l)), 'starting at the head: no Z move');
   assert.throws(() => N.gcode(job, { zUp: true, travelFirst: true }));
 });
+
+test('cut focus: cut cells burn lower than the labels, from the focus height or Z0', () => {
+  const t = grid('cut');
+  const job = N.plan(t.art, t.layers, { anchor: 6, ax: 0, ay: 0 });
+  const zAt = (g) => { let z = null; const out = []; for (const l of g.split('\n')) { const m = /^G0 Z([\d.-]+)/.exec(l); if (m) z = +m[1]; if (/^G1/.test(l)) out.push(z); } return out; };
+  const g = N.gcode(job, { sMax: 1000, focusZ: 10, cutOffset: -4 });
+  const cutLines = job.layers.filter(({ L }) => L.role === 'cut').reduce((a, { moves }) => a + moves.filter((m) => !m.r).length, 0);
+  const zs = zAt(g);
+  assert.equal(zs.filter((z) => z === 6).length, cutLines, 'every cut move at Z6');
+  assert.ok(zs.slice(cutLines).every((z) => z === 10) && zs.length > cutLines, 'labels (last) back at the focus height');
+  assert.ok(/Cut focus: cuts burn at Z6/.test(g));
+  const z0 = N.gcode(job, { sMax: 1000, travelFirst: true, cutOffset: 2 });
+  assert.ok(zAt(z0).every((z) => z === 2 || z === 0) && zAt(z0).includes(2) && zAt(z0).includes(0), 'from Z0 without a focus height');
+  const below = N.gcode(job, { sMax: 1000, cutOffset: -4 });
+  assert.ok(/^G0 Z-4 S0$/m.test(below) && /Cuts go below Z0/.test(below), 'below Z0 (Z0 = the laser in focus): allowed, with a note');
+  assert.ok(!/^G0 Z/m.test(N.gcode(job, { sMax: 1000, cutOffset: 0 })), 'no offset: no Z moves');
+  const e = grid('engrave'), ej = N.plan(e.art, e.layers, { anchor: 6, ax: 0, ay: 0 });
+  assert.ok(zAt(N.gcode(ej, { sMax: 1000, focusZ: 10, cutOffset: -4 })).every((z) => z === 10), 'engraving stays at the focus height');
+});

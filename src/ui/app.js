@@ -232,6 +232,10 @@ export function mountApp(root, host) {
   const FRAME_MAX = 10;
   const framePct = () => { const v = S.own?.framePower?.[laserKey()]; return Number.isFinite(v) ? v : 1; };
   const frameBeamNote = () => (S.m.laserMode === false || framePct() <= 0 ? 'with the beam off' : `with the beam at ${framePct()}%`);
+  // Cut focus (mm, per laser): cuts burn this far from the focus height (or
+  // Z0); negative is lower, the focal point into the material
+  const cutOff = () => { const v = S.own?.cutFocus?.[laserKey()]; return Number.isFinite(v) ? v : 0; };
+  const baseZ = () => focusZ() ?? 0;
   const ownFocus = () => {
     const f = S.own?.focus || {}, z = f[laserKey()];
     if (Number.isFinite(z)) return z;
@@ -565,6 +569,10 @@ export function mountApp(root, host) {
       <div class="ncl-row"><div><div class="ncl-row-title">Air assist</div><div class="ncl-row-sub">${S.air ? airSub() : 'Off'}</div></div>
         <button class="ncl-toggle" type="button" role="switch" aria-checked="${S.air}" aria-label="Air assist" data-act="air"></button></div>
       ${S.air && airChoices().length > 1 ? `<div class="ncl-seg ncl-air-seg" role="group" aria-label="Air assist output">${airChoices().map((c) => `<button type="button" class="${c.id === airPick()?.id ? 'sel' : ''}" data-airout="${esc(c.id)}">${esc(c.name)}</button>`).join('')}</div>` : ''}
+      <div class="ncl-row"><div><div class="ncl-row-title">Cut focus</div><div class="ncl-row-sub">${cutOff()
+        ? `Cuts burn at Z ${zLabel(baseZ() + cutOff())} ${U()}, ${zLabel(Math.abs(cutOff()))} ${U()} ${cutOff() < 0 ? 'lower' : 'higher'} than engraving and scoring (Z ${zLabel(baseZ())} ${U()})${baseZ() + cutOff() < 0 ? '. <span class="ncl-warn-text">Below Z0: set Z0 with the laser in focus on the stock, not touching it.</span>' : ''}`
+        : 'Cuts burn at the same height as engraving. Negative is lower: the focus into the material'}</div></div>
+        ${numField('Cut focus', U(), 'data-own="cutFocus"', plain(cutOff(), S.units === 'in' ? 3 : 2), 'length', { step: lenStep(0.5, 0.02), min: lenStep(-20, -0.8), max: lenStep(10, 0.4) }).replace(/<label>.*?<\/label>/, '')}</div>
       <div class="ncl-row"><div><div class="ncl-row-title">Frame power</div><div class="ncl-row-sub">% of full power while framing; 0 frames with the beam off</div></div>
         ${numField('Frame power', '%', 'data-own="framePower"', framePct(), null, { step: 0.5, min: 0, max: FRAME_MAX }).replace(/<label>.*?<\/label>/, '')}</div>
       ${ownFocus() != null ? `<div class="ncl-row"><div><div class="ncl-row-title">Go to focus Z ${zLabel(ownFocus())} ${U()} first</div><div class="ncl-row-sub">From the focus ladder; beam off, measured from Z0</div></div>
@@ -1572,6 +1580,12 @@ export function mountApp(root, host) {
     t.removeAttribute('aria-invalid');
     if (t.dataset.t) return testField(t, v);
     if (t.dataset.save) return saveField(t, v);
+    if (t.dataset.own === 'cutFocus') {
+      const mm = Math.max(-20, Math.min(10, Math.round(N.units.toMm(v, S.units) * 100) / 100));
+      t.value = plain(mm, S.units === 'in' ? 3 : 2);
+      if (mm === cutOff()) return;
+      return saveOwnPoint('cutFocus', mm).then(() => (S.view === 'test' ? render() : changed()), (e) => flash(`Couldn’t save the cut focus: ${e.message}`));
+    }
     if (t.dataset.own === 'framePower') {
       const pct = Math.max(0, Math.min(FRAME_MAX, Math.round(v * 10) / 10));
       t.value = pct;
@@ -1751,6 +1765,7 @@ export function mountApp(root, host) {
       zUp: testing && isFocus(),
       // not starting where the head is (work zero, a bed point): it may be parked
       travelFirst: testing ? !isFocus() && S.t.origin !== 'laser' : !['laser', 'cross'].includes(S.place.origin),
+      cutOffset: testing && isFocus() ? 0 : cutOff(),
     });
   }
   async function loadProgram(btn) {
