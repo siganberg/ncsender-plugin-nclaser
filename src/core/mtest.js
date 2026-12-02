@@ -26,7 +26,9 @@ export const TEST_DEFAULTS = {
 // n values from a to b, evenly spaced, rounded to `step`
 export function spread(a, b, n, step = 1) {
   n = Math.max(1, Math.floor(n));
-  return Array.from({ length: n }, (_, i) => Math.round((n === 1 ? a : a + ((b - a) * i) / (n - 1)) / step) * step);
+  // rounded to the step, without float tails (0.30000000000000004)
+  const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  return Array.from({ length: n }, (_, i) => +(Math.round((n === 1 ? a : a + ((b - a) * i) / (n - 1)) / step) * step).toFixed(dec));
 }
 
 // n values from a to b in equal ratios, rounded to `step`: the burn per
@@ -58,12 +60,14 @@ export function refineGrid(op, o, grid, cell, maxFeed = null) {
   } else {
     const pw = [...grid.powers].sort((x, y) => x - y);
     const dp = pw.length > 1 ? (pw[pw.length - 1] - pw[0]) / (pw.length - 1) : 10;
-    // at least a 1% step per column, and inside 1-100 (shifted, not cut, at an end)
-    const half = Math.max(dp, (o.cols - 1) / 2);
+    // at least a 1% step per column (0.1% under 3%: a strong laser marks at
+    // 1%), and inside 0.1-100 (shifted, not cut, at an end)
+    const unit = cell.power < 3 ? 0.1 : 1, r1 = (v) => Math.round(v / unit) * unit;
+    const half = Math.max(dp, ((o.cols - 1) / 2) * unit);
     let a = cell.power - half, b = cell.power + half;
     if (b > 100) { a -= b - 100; b = 100; }
-    if (a < 1) { b += 1 - a; a = 1; }
-    n.pFrom = Math.max(1, Math.round(a)); n.pTo = Math.min(100, Math.round(b));
+    if (a < 0.1) { b += 0.1 - a; a = 0.1; }
+    n.pFrom = +Math.max(0.1, r1(a)).toFixed(1); n.pTo = +Math.min(100, r1(b)).toFixed(1);
   }
   return n;
 }

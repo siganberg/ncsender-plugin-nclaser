@@ -213,6 +213,8 @@ export function mountApp(root, host) {
   const ownMaterials = () => N.laser.presetMaterials(S.presets, S.laserId, 'nl:', laserIds());
   const materials = () => N.MATERIALS.concat(ownMaterials());
   const mat = () => materials().find((x) => x.id === S.material) || N.MATERIALS[0];
+  // a power in %: one decimal (0.5% on a strong laser), min..100
+  const pct = (v, min = 0.1) => Math.max(min, Math.min(100, Math.round(v * 10) / 10));
   // A layer's own preset (L.matId), else the Material card's
   const layerMat = (L) => (L.matId && materials().find((x) => x.id === L.matId)) || mat();
   // A layer's settings: its own preset; else the file's (BurnCraft, with
@@ -692,7 +694,7 @@ export function mountApp(root, host) {
           ${numField('Speed', speedUnit(), at('speed'), speedOut(L.speed), 'feed', { step: S.units === 'in' ? 5 : 100, min: S.units === 'in' ? 1 : 10 })}
           ${numField('Power', '%', at('power'), L.power, null, { step: 1, min: 0, max: 100 })}
           ${numField('Passes', '', at('passes'), L.passes, null, { step: 1, min: 1, max: 20, integer: true })}
-          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="1" value="${Math.round(L.power)}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
+          <div class="ncl-field" data-powerbar="${L.id}"><label>${L.power}% = S${sAt(L.power)}</label><div class="ncl-power-wrap"><div class="ncl-power"><i style="width:${L.power}%"></i></div><input class="ncl-power-range" type="range" min="0" max="100" step="0.1" value="${L.power}" data-powerrange="${L.id}" aria-label="${esc(L.name)} power, %"></div></div>
         </div>${L.mode === 'Line' && L.role === 'cut' && L.closed ? tabsCard(L, at) : ''}${overTop(L) ? `<div class="ncl-row-sub ncl-note-warn">Faster than the machine’s top speed: it runs at ${speedOut(S.m.maxFeed)} ${speedUnit()} ($110/$111).</div>` : ''}${fill}`}
       </div>`;
   }
@@ -855,7 +857,9 @@ export function mountApp(root, host) {
       const sStep = S.units === 'in' ? 25.4 : 10, top = autoTop();
       o.sTo = top; o.sFrom = Math.max(sStep, Math.round(top / 2 ** (Math.max(2, o.rows) - 1) / sStep) * sStep);
     }
-    const powers = isThrough() ? [o.power] : [...new Set(N.spread(Math.min(o.pFrom, o.pTo), Math.max(o.pFrom, o.pTo), o.cols, 1))];
+    // whole percents, or tenths when the columns are closer than 1% apart
+    const pLo = Math.min(o.pFrom, o.pTo), pHi = Math.max(o.pFrom, o.pTo), pStep = o.cols > 1 && (pHi - pLo) / (o.cols - 1) < 1 ? 0.1 : 1;
+    const powers = isThrough() ? [o.power] : [...new Set(N.spread(pLo, pHi, o.cols, pStep))];
     const lo = Math.min(o.passFrom, o.passTo), hi = Math.max(o.passFrom, o.passTo);
     const passesList = isThrough() ? Array.from({ length: hi - lo + 1 }, (_, i) => lo + i) : null;
     const sStep = S.units === 'in' ? 25.4 : 10;
@@ -899,7 +903,7 @@ export function mountApp(root, host) {
   function testField(t, v) {
     const k = t.dataset.t, o = testOp();
     const len = (x) => N.units.toMm(x, S.units);
-    if (k === 'pFrom' || k === 'pTo') o[k] = Math.max(1, Math.min(100, Math.round(v)));
+    if (k === 'pFrom' || k === 'pTo') o[k] = pct(v);
     if (k === 'cols' || k === 'rows') o[k] = Math.max(2, Math.min(10, Math.round(v)));
     if (k === 'sFrom' || k === 'sTo') {
       const wasAuto = autoSpeeds();
@@ -914,13 +918,13 @@ export function mountApp(root, host) {
     if (k === 'interval') S.t.interval = Math.max(0.02, len(v));
     if (k === 'mPower' || k === 'mSpeed') {
       const mo = S.t.ops.offset;
-      if (k === 'mPower') mo.power = Math.max(1, Math.min(100, Math.round(v)));
+      if (k === 'mPower') mo.power = pct(v);
       else mo.speed = Math.max(1, speedIn(v));
       t.value = k === 'mPower' ? mo.power : speedOut(mo.speed);
       rememberTest();
       return;
     }
-    if (k === 'tPower') o.power = Math.max(1, Math.min(100, Math.round(v)));
+    if (k === 'tPower') o.power = pct(v);
     if (k === 'passFrom' || k === 'passTo') {
       o[k] = Math.max(1, Math.min(20, Math.round(v)));
       // at most 8 columns
@@ -933,7 +937,7 @@ export function mountApp(root, host) {
     }
     if (isFocus()) {
       const f = S.t.ops.focus;
-      if (k === 'fPower') f.power = Math.max(1, Math.min(100, v));
+      if (k === 'fPower') f.power = pct(v);
       if (k === 'fSpeed') f.speed = Math.max(1, speedIn(v));
       if (k === 'lines') f.lines = Math.max(2, Math.min(15, Math.round(v)));
       if (k === 'zStep') f.zStep = Math.max(0.05, Math.min(5, len(v)));
@@ -1041,11 +1045,11 @@ export function mountApp(root, host) {
         ${op === 'focus' ? ladderCards() : `<div class="ncl-card ncl-wide">
           <div class="ncl-row"><div class="ncl-label">Grid${(o.round || 1) > 1 ? ` · round ${o.round}` : ''}</div>${(o.round || 1) > 1 && o.coarse ? '<button class="ncl-btn muted ncl-btn-sm" type="button" data-act="coarse">Back to the first grid</button>' : ''}</div>
           <div class="ncl-trio">
-            ${op === 'through' ? `${numField('Power', '%', at('tPower'), o.power, null, { step: 5, min: 1, max: 100 })}
+            ${op === 'through' ? `${numField('Power', '%', at('tPower'), o.power, null, { step: 5, min: 0.1, max: 100 })}
             ${numField('Passes from', '', at('passFrom'), o.passFrom, null, { step: 1, min: 1, max: 20, integer: true })}
             ${numField('Passes to', '', at('passTo'), o.passTo, null, { step: 1, min: 1, max: 20, integer: true })}`
-            : `${numField('Power from', '%', at('pFrom'), o.pFrom, null, { step: 5, min: 1, max: 100 })}
-            ${numField('Power to', '%', at('pTo'), o.pTo, null, { step: 5, min: 1, max: 100 })}
+            : `${numField('Power from', '%', at('pFrom'), o.pFrom, null, { step: 5, min: 0.1, max: 100 })}
+            ${numField('Power to', '%', at('pTo'), o.pTo, null, { step: 5, min: 0.1, max: 100 })}
             ${numField('Columns', '', at('cols'), o.cols, null, { step: 1, min: 2, max: 10, integer: true })}`}
           </div>
           <div class="ncl-trio">
@@ -1091,7 +1095,7 @@ export function mountApp(root, host) {
     return `<div class="ncl-card ncl-wide">
           <div class="ncl-label">Ladder</div>
           <div class="ncl-trio">
-            ${numField('Power', '%', at('fPower'), f.power, null, { step: 5, min: 1, max: 100 })}
+            ${numField('Power', '%', at('fPower'), f.power, null, { step: 5, min: 0.1, max: 100 })}
             ${numField('Speed', speedUnit(), at('fSpeed'), speedOut(f.speed), 'feed', { step: S.units === 'in' ? 10 : 250, min: 1 })}
             ${numField('Lines', '', at('lines'), f.lines, null, { step: 1, min: 2, max: 15, integer: true })}
           </div>
@@ -1160,7 +1164,7 @@ export function mountApp(root, host) {
       `<li><b>Select the laser</b>: turn on Laser Mode in ncSender.
         ${stepState(sel === true ? true : sel === false ? false : null, sel === true ? 'The laser is selected.' : sel === false ? 'The spindle is selected now: turn Laser Mode on for steps 2 and 3.' : 'Can’t tell which is selected: make sure Laser Mode is on.')}</li>`,
       `<li><b>Burn a mark</b>: over taped scrap, focus the laser, then load a small cross (${n(mo.size)} ${U()}) centred where the laser is now.
-        <div class="ncl-duo">${numField('Power', '%', at('mPower'), mo.power, null, { step: 5, min: 1, max: 100 })}${numField('Speed', speedUnit(), at('mSpeed'), speedOut(mo.speed), 'feed', { step: S.units === 'in' ? 10 : 250, min: 1 })}</div>
+        <div class="ncl-duo">${numField('Power', '%', at('mPower'), mo.power, null, { step: 5, min: 0.1, max: 100 })}${numField('Speed', speedUnit(), at('mSpeed'), speedOut(mo.speed), 'feed', { step: S.units === 'in' ? 10 : 250, min: 1 })}</div>
         <button class="ncl-btn" type="button" data-act="loadmark" ${why.mark ? 'disabled' : ''}>${ICONS.load} Load the mark</button>
         ${why.mark ? stepState(false, esc(why.mark)) : ''}
         ${stepState(mark ? true : null, mark ? `Marked at machine ${xy(mark)}. The cross burned there is “the mark” for the next steps.` : 'Loaded into ncSender: press Start there to burn it, don’t jog before it runs, then come back here (Calibrate › Offset).')}</li>`,
@@ -1364,7 +1368,7 @@ export function mountApp(root, host) {
   function saveField(t, v) {
     const k = t.dataset.save, sv = S.t.save;
     if (!sv) return;
-    if (k === 'power') sv.power = Math.max(0, Math.min(100, v));
+    if (k === 'power') sv.power = pct(v, 0);
     if (k === 'speed') sv.speed = Math.max(1, speedIn(v));
     if (k === 'passes') sv.passes = Math.max(1, Math.min(20, Math.round(v)));
     t.value = { power: () => sv.power, speed: () => speedOut(sv.speed), passes: () => sv.passes }[k]();
@@ -1743,7 +1747,7 @@ export function mountApp(root, host) {
     if (!r) return;
     const L = layerById(r.dataset.powerrange);
     if (!L) return;
-    L.power = Math.max(0, Math.min(100, Math.round(+r.value)));
+    L.power = pct(+r.value, 0);
     const f = root.querySelector(`input.ncl-input[data-k="power"][data-layer="${L.id}"]`);
     if (f) { f.value = L.power; f.removeAttribute('aria-invalid'); }
     const bar = root.querySelector(`[data-powerbar="${L.id}"]`);
@@ -1779,7 +1783,7 @@ export function mountApp(root, host) {
     if (t.dataset.k) {
       const L = layerById(t.dataset.layer);
       if (t.dataset.k === 'speed') L.speed = Math.max(1, speedIn(v));
-      if (t.dataset.k === 'power') L.power = Math.max(0, Math.min(100, v));
+      if (t.dataset.k === 'power') L.power = pct(v, 0);
       if (t.dataset.k === 'passes') L.passes = Math.max(1, Math.min(20, Math.round(v)));
       if (t.dataset.k === 'interval') L.interval = Math.max(0.02, N.units.toMm(v, S.units));
       if (t.dataset.k === 'angle') L.angle = ((v % 180) + 180) % 180;

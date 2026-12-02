@@ -282,3 +282,16 @@ test('engrave cells can be wider than tall: rows closer, fewer scan lines', () =
   const b = N.bounds(flat.art);
   assert.ok(Math.abs(b.x0) < 1e-9 && Math.abs(b.y0) < 1e-9 && Math.abs(flat.size[1] - b.h) < 1e-9, 'labels fit, corner at 0');
 });
+
+test('powers in tenths: spread without float tails, Refine below 3% steps by 0.1%', () => {
+  assert.deepEqual(N.spread(0.1, 0.5, 5, 0.1), [0.1, 0.2, 0.3, 0.4, 0.5]);
+  assert.deepEqual(N.spread(10, 90, 5, 1), [10, 30, 50, 70, 90]);
+  const o = { pFrom: 0.2, pTo: 1.8, cols: 5, sFrom: 1000, sTo: 8000, rows: 4, passes: 1 };
+  const n = N.refineGrid('engrave', o, { powers: [0.2, 0.6, 1, 1.4, 1.8], speeds: [1000, 2000, 4000, 8000] }, { power: 0.6, speed: 2000, passes: 1 });
+  assert.ok(n.pFrom >= 0.1 && n.pFrom < 0.6 && n.pTo > 0.6 && n.pTo < 1.2, JSON.stringify(n));
+  assert.ok([n.pFrom, n.pTo].every((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9), 'tenths');
+  const g = N.materialTest({ op: 'engrave', powers: N.spread(0.2, 1, 5, 0.1), speeds: [1000, 2000], cell: 10, gap: 2, interval: 0.1, passes: 1, labelPower: 5, labelSpeed: 1000 });
+  const job = N.plan(g.art, g.layers.filter((L) => L.id !== 'TL'), { anchor: 6, ax: 0, ay: 0 });
+  const s = [...new Set(N.gcode(job, { sMax: 1000 }).match(/ S\d+/g))].sort();
+  assert.deepEqual(s, [' S0', ' S2', ' S4', ' S6', ' S8', ' S10'].sort(), '0.2-1% of S1000');
+});
