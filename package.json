@@ -1,6 +1,6 @@
 {
   "name": "ncsender-plugin-nclaser",
-  "version": "0.1.0",
+  "version": "0.1.1-beta.1",
   "description": "ncSender ncLaser plugin — DXF, SVG, PDF and AI artwork to laser G-code",
   "type": "module",
   "private": true,
@@ -13,6 +13,7 @@
   "devDependencies": {
     "dxf-parser": "^1.1.2",
     "esbuild": "^0.28.2",
+    "ncsender-unit-input": "github:tmuka/ncsender-unit-input#v0.1.6",
     "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.64.1"
   }

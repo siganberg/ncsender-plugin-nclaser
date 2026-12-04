@@ -119,3 +119,61 @@ test('placement: rotate 90° about the anchor and mirror', () => {
   const c = N.apply(m, [10, 5]);
   near(c[0], 100); near(c[1], 100);
 });
+
+test('colours: a layer colour is darkened on light material, lightened on the dark bed, kept when it reads', async () => {
+  const { color } = await import('../src/core/index.js');
+  const ply = color.over(color.parse('#d9c3a0'), 0.7, [30, 36, 46]);
+  const grey = color.readableOn('#8fa3b8', ply, 3);
+  assert.ok(color.contrast(color.parse(grey), ply) >= 3, grey);
+  assert.ok(color.luminance(color.parse(grey)) < color.luminance(color.parse('#8fa3b8')));
+  const dark = color.readableOn('#3030a0', [30, 36, 46], 3);
+  assert.ok(color.contrast(color.parse(dark), [30, 36, 46]) >= 3, dark);
+  assert.equal(color.readableOn('#ff5555', [30, 36, 46], 3), '#ff5555');
+});
+
+test('colours: every material and common layer colour reaches WCAG AA for graphics (3:1), with margin, and over its own fill', async () => {
+  const { color, MATERIALS } = await import('../src/core/index.js');
+  const { displayColor } = await import('../src/core/layers.js');
+  const beds = [[30, 36, 46], [20, 24, 30], [45, 52, 64]];
+  const raws = ['#ff0000', '#0000ff', '#000000', '#808080', '#ff00ff', '#00a000', '#ffff00', '#ffffff', '#8fa3b8', '#3a2a1a'];
+  for (const bed of beds) {
+    const bgs = [bed, color.over(bed, 0.7, [0x6f, 0x8a, 0xa8]), ...MATERIALS.map((m) => color.over(color.parse(m.swatch), 0.7, bed))];
+    for (const bg of bgs) for (const raw of raws) {
+      const col = color.parse(color.readableOn(displayColor(raw), bg, 4.5));
+      assert.ok(color.contrast(col, bg) >= 4.5, `${raw} on ${bg}`);
+      const a = color.fillAlpha(col, bg, 3);
+      assert.ok(color.contrast(col, color.over(col, a, bg)) >= 3, `${raw} over its fill on ${bg}`);
+    }
+  }
+});
+
+test('motion: top speed and acceleration along a direction, ramps, overscan, short lines', () => {
+  const m = { maxRate: [10000, 8000], accel: [700, 500] };
+  assert.equal(N.motion.topSpeed(m, 0), 10000);
+  assert.equal(N.motion.topSpeed(m, 90), 8000);
+  assert.ok(Math.abs(N.motion.topSpeed(m, 45) - 8000 * Math.SQRT2) < 1e-6, 'a diagonal: Y runs out first');
+  assert.ok(Math.abs(N.motion.rampLength(6000, 700) - 100 * 100 / 1400) < 1e-9);
+  // 6000 mm/min at 700 mm/s^2: 7.14 mm, +20%, up to 0.5 mm: 9
+  assert.equal(N.motion.autoOverscan(m, 6000, 0), 9);
+  // capped at the axis's top speed first
+  assert.equal(N.motion.autoOverscan(m, 20000, 0), N.motion.autoOverscan(m, 10000, 0));
+  assert.equal(N.motion.autoOverscan({ maxRate: null, accel: null }, 6000, 0), null);
+  // a 10 mm side, stop to stop, at the lower 500 mm/s^2: sqrt(5000) mm/s
+  assert.ok(Math.abs(N.motion.reachable(m, 10) - Math.sqrt(5000) * 60) < 1e-6);
+  assert.equal(N.motion.reachable({ maxRate: [3000, 3000], accel: [5000, 5000] }, 50), 3000);
+});
+
+test('plan: a layer faster than the machine runs at its top speed', () => {
+  const art = [{ pts: [[0, 0], [10, 0], [10, 10], [0, 0]], closed: true, color: '#000000' }];
+  const layers = [{ id: 'a', color: '#000000', mode: 'Line', role: 'score', speed: 12000, power: 10, passes: 1 }];
+  const j = N.plan(art, layers, { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, ax: 0, ay: 0 }, { rapid: 5000, maxFeed: 8000 });
+  const fs = j.layers[0].moves.filter((m) => !m.r).map((m) => m.f);
+  assert.ok(fs.length && fs.every((f) => f === 8000), JSON.stringify(fs));
+});
+
+test('a layer named with tabs is a cut; table is not', () => {
+  const sq = (layer, color) => ({ pts: [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], closed: true, color, layer });
+  const L = N.buildLayers([sq('cut tabs', '#123456'), sq('C02_tab', '#223344'), sq('Tabs', '#333333'), sq('table top', '#444444')]);
+  assert.deepEqual(L.map((x) => [x.name, x.role]), [['cut tabs', 'cut'], ['C02_tab', 'cut'], ['Tabs', 'cut'], ['table top', 'score']]);
+  assert.ok(N.TAB_WORD.test('tab') && !N.TAB_WORD.test('stable') && !N.TAB_WORD.test('table'));
+});

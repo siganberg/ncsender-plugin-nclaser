@@ -32,9 +32,11 @@ export function displayColor(hex) {
   return hex;
 }
 
+// "tab" or "tabs" as a word in a layer's name (cut tabs, C02_tab), not table
+export const TAB_WORD = /(^|[^a-z])tabs?([^a-z]|$)/i;
 function roleFor(name, hex, shapes) {
   const n = name.toLowerCase();
-  if (/cut|outline|through|contour/.test(n)) return 'cut';
+  if (/cut|outline|through|contour/.test(n) || TAB_WORD.test(n)) return 'cut';
   if (/engrave|fill|shade|raster|image/.test(n)) return 'fill';
   if (/score|line|mark|etch|vector/.test(n)) return 'score';
   const [r, g, b] = rgb(hex);
@@ -71,7 +73,9 @@ export function buildLayers(shapes) {
 // Burn order: engrave, then score, then cut; the order of the file inside each.
 export const ROLE_ORDER = { fill: 0, score: 1, cut: 2 };
 export function burnOrder(layers) {
-  const rank = (L) => (L.mode === 'Fill' ? 0 : L.role === 'cut' ? 2 : 1);
+  // L.burn (a test's cells, then its labels) overrides the usual
+  // engrave, score, cut order
+  const rank = (L) => (Number.isFinite(L.burn) ? L.burn : L.mode === 'Fill' ? 0 : L.role === 'cut' ? 2 : 1);
   return layers.filter((L) => L.mode !== 'Off').map((L, i) => ({ L, i })).sort((a, b) => rank(a.L) - rank(b.L) || a.i - b.i).map((x) => x.L);
 }
 
@@ -87,10 +91,14 @@ export const MATERIALS = [
   { id: 'anod', name: 'Anodized Al', sub: 'engrave', swatch: '#4a5d73', fill: [3000, 80, 1], score: [800, 80, 1], cut: [800, 80, 1] },
 ];
 
+// A material without a setting for a role (a preset tested
+// only for cutting, say) leaves those layers as they are.
 export function applyMaterial(layers, mat) {
   for (const L of layers) {
     const v = mat[L.mode === 'Fill' ? 'fill' : L.role === 'cut' ? 'cut' : 'score'];
+    if (!v) continue;
     L.speed = v[0]; L.power = v[1]; L.passes = v[2];
+    if (L.mode === 'Fill' && mat.interval > 0) L.interval = mat.interval;
   }
   return layers;
 }

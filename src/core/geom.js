@@ -126,6 +126,19 @@ export function clean(pts, closed, eps = 1e-6) {
 // Join open paths of the same colour whose ends meet (within tol), the way a
 // DXF drawn as loose lines needs to be before it can be filled or cut inside
 // first. Returns { shapes, joined }: joined counts the paths merged away.
+// Specks: a whole path shorter than `min` mm (a stray node or a zero-length
+// line left by editing), which would only fire a dot. Returns the rest and
+// how many went.
+export function dropSpecks(shapes, min = 0.05) {
+  const out = [];
+  let dropped = 0;
+  for (const s of shapes) {
+    let len = 0;
+    for (let i = 1; i < s.pts.length && len < min; i++) len += dist(s.pts[i - 1], s.pts[i]);
+    if (len < min) dropped++; else out.push(s);
+  }
+  return { shapes: out, dropped };
+}
 export function joinPaths(shapes, tol = 0.05) {
   const closed = [], open = [];
   for (const s of shapes) {
