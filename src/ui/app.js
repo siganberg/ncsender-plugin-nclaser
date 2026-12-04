@@ -132,6 +132,9 @@ export function mountApp(root, host) {
     const resume = await store.load('resume');
     const back = resume?.view === 'test' && S.view === 'wizard';
     if (back) S.view = 'test';
+    // the last test loaded into ncSender (its fingerprint): reopened on the
+    // same grid, the steps move on to "tap"
+    S.t.burned = (await store.load('testSig')) || null;
     if (S.view === 'test') { buildTest(); render(); }
     if (back) recheck();
     // the Preview & Load playback speed last picked (1x, 10x, 50x)
@@ -1024,6 +1027,7 @@ export function mountApp(root, host) {
     if (S.view !== 'test') return;
     buildTest();
     drawTest();
+    fillTestSteps();
     const sum = root.querySelector('[data-test-summary]');
     if (sum) sum.innerHTML = testSummary();
     const checks = root.querySelector('[data-test-checks]');
@@ -1068,6 +1072,58 @@ export function mountApp(root, host) {
     return parts.join('');
   }
   const testBlocked = () => !!laserBlock() || offBed(S.tjob?.reach) || (isFocus() && !ladderAbs() && !atZ0());
+  // ----- the steps over the preview: set up, load & burn, tap, save -----
+  // "Load the test" closes ncLaser; the operator burns it and opens ncLaser
+  // again. The grid's fingerprint (its cells, not the G-code, which moves
+  // with the laser's spot) says this is the test burned, so step 3 lights
+  // and a hand taps a cell. A grid change goes back to step 2, a pick to 4.
+  const sigOf = (text) => { let h = 5381; for (let i = 0; i < text.length; i++) h = ((h << 5) + h + text.charCodeAt(i)) | 0; return `${h >>> 0}:${text.length}`; };
+  const testSig = () => {
+    const g = S.tbuilt;
+    if (!g) return '';
+    return sigOf(JSON.stringify([S.t.op, g.size, g.cells.map((c) => [c.r, c.c, c.power, c.speed, c.passes || 1, c.z ?? null]), S.t.labels, S.t.op === 'engrave' ? S.t.interval : 0]));
+  };
+  function testStage() {
+    if (!S.tbuilt) return 1;
+    // burned already: tapping doesn't need the machine (a ladder ends at its top line)
+    if (S.t.pick) return 4;
+    if (S.t.burned && S.t.burned === testSig()) return 3;
+    return testBlocked() ? 1 : 2;
+  }
+  const testStepNames = () => (isFocus() ? ['Set up', 'Load & burn', 'Tap the thinnest line', 'Save the focus']
+    : ['Set up', 'Load & burn', isThrough() ? 'Tap the first cut' : 'Tap the best cell', 'Save or refine']);
+  function testStepsHtml() {
+    const s = testStage();
+    return testStepNames().map((t, i) => {
+      const k = i + 1;
+      return `<li class="${k === s ? 'now' : k < s ? 'done' : ''}"${k === s ? ' aria-current="step"' : ''}><i>${k < s ? '✓' : k}</i><span>${esc(t)}</span></li>`;
+    }).join('');
+  }
+  function testStepText() {
+    const s = testStage();
+    if (s === 1) return 'Fix what the notes under the preview say, then load the test.';
+    if (s === 2) return `Load the test closes ncLaser. ${isFocus() ? 'With the laser over scrap,' : 'Tape scrap down under the laser, then'} press Start in ncSender, and open ncLaser again when it’s done: it comes back here for the next step.`;
+    if (s === 3) return isFocus() ? 'Look at the burned lines, then tap the thinnest one in the preview.'
+      : isThrough() ? 'Check which cells cut right through, then tap the quickest of them in the preview.'
+      : 'Look at the burned cells, then tap the fastest one that looks right in the preview.';
+    return isFocus() ? 'Use that height as the laser’s focus height, in the card under the preview.'
+      : isThrough() ? 'Save it as a cut preset under the preview, or refine around it: a finer grid for the next burn.'
+      : 'Save it as a preset for this material under the preview, or refine around it: a finer grid for the next burn.';
+  }
+  function fillTestSteps() {
+    const ol = root.querySelector('[data-tsteps]');
+    if (ol) ol.innerHTML = testStepsHtml();
+    const p = root.querySelector('[data-tstep-text]');
+    if (p) p.textContent = testStepText();
+  }
+  // Step 3: a hand taps one cell, again and again (CSS; still with reduced motion)
+  function tapMark(b, view) {
+    if (!b) return '';
+    const k = (Math.max(view.w, view.h) * 0.14) / 24, f = (v) => (Math.round(v * 1000) / 1000).toString();
+    return `<g class="ncl-tap" pointer-events="none" aria-hidden="true" transform="translate(${f(b.x + b.w / 2)} ${f(b.y + b.h / 2)}) scale(${f(k)})">
+      <circle class="ncl-tap-ring" r="5" fill="none" stroke="var(--color-accent)" stroke-width="3" vector-effect="non-scaling-stroke"/>
+      <g class="ncl-tap-hand"><path d="M-2.5 2.5a2.5 2.5 0 0 1 5 0v6.3l6.6 1.5c1.6.4 2.6 2 2.3 3.6l-1.2 6.2c-.3 1.5-1.6 2.6-3.1 2.6h-7.3c-1 0-1.9-.5-2.5-1.3l-5.4-7.2c-.7-.9-.5-2.2.4-2.9.8-.6 1.9-.5 2.6.2l2.6 2.6z" fill="#fff" stroke="#111" stroke-width="1.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></g></g>`;
+  }
   function testFooter() {
     if (isOffset()) return `<button class="ncl-back" type="button" data-act="wizard">${S.art ? 'Back to your artwork' : 'Back'}</button>
       <span class="ncl-foot-note">${esc(offsetNote())}</span>`;
@@ -1132,10 +1188,12 @@ export function mountApp(root, host) {
         </div>`}
       </div>
       <div class="ncl-col ncl-grow">
-        <div class="ncl-card ncl-viewcard ncl-test-view">${howCard(op, 'view')}<div class="ncl-view"><svg data-test></svg>
+        <div class="ncl-card ncl-viewcard ncl-test-view">${howCard(op, 'view')}<div class="ncl-test-main">
+          <ol class="ncl-tsteps" data-tsteps aria-label="Steps">${testStepsHtml()}</ol><p class="ncl-tstep-text" data-tstep-text aria-live="polite">${esc(testStepText())}</p>
+          <div class="ncl-view"><svg data-test></svg>
           <div class="ncl-ov tl"><span class="ncl-tag" data-test-summary>${testSummary()}</span></div>
           <div class="ncl-ov bl"><span class="ncl-tag">${op === 'focus' ? `Each line at its Z (${U()}), lowest at the front · Tap the thinnest line` : op === 'through' ? `Rows: speed in ${speedUnit()} · Columns: passes · Tap the quickest cell that cut through` : `Rows: speed in ${speedUnit()} · Columns: power · Tap the fastest good cell`}</span></div>
-        </div></div>
+        </div></div></div>
         <div class="ncl-pair">${saveCard()}${laserCard()}</div>
         <div data-test-checks>${testChecks()}</div>
       </div>`;
@@ -1383,7 +1441,7 @@ export function mountApp(root, host) {
         const on = pick && pick.r === c.r;
         html += `<rect x="${-sw}" y="${-(c.y + c.h)}" width="${c.x + c.w + 2 * sw}" height="${c.h}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-0" style="cursor:pointer"><title>Z ${zLabel(c.z)} ${U()}</title></rect>`;
       }
-      el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => p.r - q.r).map((c) => ({ x: -sw, y: -(c.y + c.h), w: c.x + c.w + 2 * sw, h: c.h })), pad, size);
+      el.innerHTML = html + pickGuide(el, cells.slice().sort((p, q) => p.r - q.r).map((c) => ({ x: -sw, y: -(c.y + c.h), w: c.x + c.w + 2 * sw, h: c.h })), pad, size);
       return;
     }
     for (const c of cells) {
@@ -1396,7 +1454,14 @@ export function mountApp(root, host) {
       html += `<rect x="${c.x - sw}" y="${y - sw}" width="${c.w + 2 * sw}" height="${ch + 2 * sw}" rx="${sw}" fill="transparent" stroke="${on ? 'var(--color-accent)' : 'transparent'}" stroke-width="${sw * 2.5}" data-cell="${c.r}-${c.c}" style="cursor:pointer"><title>${c.power}% at ${speedLabel(c.speed)} ${speedUnit()}${isThrough() ? `, ${c.passes} pass${c.passes > 1 ? 'es' : ''}` : ''}</title></rect>`;
     }
     for (const s of art) if (s.layer === 'Labels') html += `<polyline ${!S.t.labels ? 'opacity=".4" stroke-dasharray="' + (sw * 2).toFixed(2) + ' ' + (sw * 2).toFixed(2) + '" ' : ''}points="${s.pts.map((q) => `${q[0].toFixed(2)},${(-q[1]).toFixed(2)}`).join(' ')}" fill="none" stroke="var(--ncl-burn)" stroke-width="${sw * 1.4}" stroke-linecap="round" stroke-linejoin="round"/>`;
-    el.innerHTML = html + testHint(el, cells.slice().sort((p, q) => energy(p) - energy(q)).map((c) => ({ x: c.x, y: -(c.y + (c.h || c.w)), w: c.w, h: c.h || c.w })), pad, size);
+    el.innerHTML = html + pickGuide(el, cells.slice().sort((p, q) => energy(p) - energy(q)).map((c) => ({ x: c.x, y: -(c.y + (c.h || c.w)), w: c.w, h: c.h || c.w })), pad, size);
+  }
+  // Step 3 (burned, nothing picked): the looping tap on a middle cell (the
+  // middle line of a ladder); before that, the short hint as the test opens
+  function pickGuide(el, boxes, pad, size) {
+    if (testStage() !== 3) return testHint(el, boxes, pad, size);
+    const view = { x: -pad, y: -size[1] - pad, w: size[0] + 2 * pad, h: size[1] + 2 * pad };
+    return tapMark(isFocus() ? boxes[Math.floor(boxes.length / 2)] : (hintCells(boxes) || boxes)[boxes.length >= 3 ? 2 : 0], view);
   }
   // The first time each test is shown (per opening), a pointer shows that
   // cells are tapped to pick one; redraws while it plays carry it on.
@@ -2084,6 +2149,8 @@ export function mountApp(root, host) {
       const pathLookup = saving ? freePath(name).catch((err) => err) : null;
       const res = await api.post('/api/gcode-files/load-temp', { filename: name, content });
       if (!res.ok) throw new Error(`ncSender said ${res.status}`);
+      // the test loaded (its fingerprint), saved now: the dialog closes next
+      if (S.view === 'test' && !isOffset()) { S.t.burned = testSig(); await store.save('testSig', S.t.burned); }
       // saved before closing: a save still in flight would be dropped
       if (saving) {
         try {
