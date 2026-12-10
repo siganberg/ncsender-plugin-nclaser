@@ -20,7 +20,7 @@ createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': f.endsWith('js') ? 'text/javascript' : 'application/octet-stream' }); return res.end(readFileSync(f));
   }
   if (p === '/api/settings') return json(res, { unitsPreference: process.env.UNITS || 'metric' });
-  if (p === '/api/firmware') return json(res, { settings: { 30: { value: '1000' }, 32: { value: process.env.LASER === '0' ? '0' : '1' }, 110: { value: '6000' }, 111: { value: '6000' }, 130: { value: '400' }, 131: { value: '300' } } });
+  if (p === '/api/firmware') return json(res, { settings: { 30: { value: process.env.S30 || '1000' }, 32: { value: process.env.LASER === '0' ? '0' : '1' }, 110: { value: '6000' }, 111: { value: '6000' }, 730: { value: process.env.PWM2 || '' }, 130: { value: '400' }, 131: { value: '300' } } });
   if (p === '/api/server-state') {
     const w = [mpos[0] - wco[0], mpos[1] - wco[1]];
     return json(res, { machineState: { connected: true, status: 'Idle', MPos: `${mpos[0]},${mpos[1]},0`, WPos: `${w[0]},${w[1]},0`, WCO: `${wco[0]},${wco[1]},0` } });

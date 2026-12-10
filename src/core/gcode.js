@@ -10,7 +10,7 @@ export function gcode(job, opts = {}) {
   const b = job.bounds;
   out.push(`; ncLaser — ${opts.name || 'artwork'}`);
   out.push(`; ${f3(b.w)} x ${f3(b.h)} mm at X${f3(b.x0)} Y${f3(b.y0)} (work coordinates)`);
-  out.push(`; Power: S0-S${maxS} ($30). Needs laser mode ($32=1).`);
+  out.push(`; Power: S0-S${maxS}. Needs laser mode ($32=1).`);
   out.push('G90 G21 G17 G94');
   out.push('M5 S0');
   if (opts.air) out.push('M8');

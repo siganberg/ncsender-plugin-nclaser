@@ -48,6 +48,7 @@ export function mountApp(root, host) {
     place: { sx: 1, sy: 1, rot: 0, mirror: false, anchor: 6, origin: 'laser', bx: 20, by: 20, lock: true },
     m: { connected: false, status: '', mpos: null, wpos: null, wco: [0, 0], laserMode: null, maxS: 1000, travel: null, rapid: 5000 },
     units: 'mm', job: null, gcode: '', toast: '', framing: false,
+    view: { k: 1, cx: 0, cy: 0 }, // the bed drawing in Place: zoom, and the bed point at its middle
   };
   const sim = new Sim();
   const n = (v, d) => N.units.num(v, S.units, d);
@@ -75,6 +76,10 @@ export function mountApp(root, host) {
     const fs = fw?.settings || {};
     const val = (k) => { const v = parseFloat(fs[k]?.value ?? fs[k]); return Number.isFinite(v) ? v : null; };
     if (val('30') > 0) S.m.maxS = val('30');
+    // A controller with a second PWM output (grblHAL $730) has two ranges, and the laser is on one of them. S above a
+    // range's top is full power, so the lower one is taken unless the other was chosen here before.
+    S.m.ranges = [...new Set([val('30'), val('730')].filter((v) => v > 0))].sort((a, b) => a - b);
+    if (S.m.ranges.length > 1) { const kept = await store.load('maxS'); S.m.maxS = S.m.ranges.includes(kept) ? kept : S.m.ranges[0]; }
     S.m.laserMode = val('32') === null ? null : val('32') >= 1;
     if (val('130') > 0 && val('131') > 0) S.m.travel = [val('130'), val('131')];
     S.m.rapid = Math.min(val('110') || 5000, val('111') || 5000);
@@ -320,6 +325,7 @@ export function mountApp(root, host) {
       <div class="ncl-col ncl-grow">
         <div class="ncl-card">
           <div class="ncl-row"><div class="ncl-label">Material</div><span class="ncl-row-sub">Sets speed, power and passes for every layer</span></div>
+          ${(S.m.ranges || []).length > 1 ? `<div class="ncl-row"><div><div class="ncl-row-title">Full power is</div><div class="ncl-row-sub">This controller has two outputs. Pick the one the laser is on, or the power will be wrong.</div></div><div class="ncl-seg">${S.m.ranges.map((r) => `<button type="button" class="${r === S.m.maxS ? 'sel' : ''}" data-range="${r}">S${Math.round(r)}</button>`).join('')}</div></div>` : ''}
           <div class="ncl-presets">${N.MATERIALS.map((m) => `<button type="button" class="ncl-preset ${m.id === S.material ? 'sel' : ''}" data-material="${m.id}"><span class="ncl-mat" style="background:${m.swatch}"></span><span>${esc(m.name)}<small>${esc(m.sub)}</small></span></button>`).join('')}</div>
         </div>
         <div class="ncl-layers">${order.map(layerCard).join('')}</div>
@@ -409,6 +415,10 @@ export function mountApp(root, host) {
         <div class="ncl-card ncl-viewcard"><div class="ncl-view">
           <svg data-bed></svg>
           <div class="ncl-ov tl"><span class="ncl-tag">Drag the artwork to move it</span></div>
+          <div class="ncl-ov tr"><div class="ncl-zoom" role="group" aria-label="Zoom">
+            <button type="button" data-zoom="out" aria-label="Zoom out">−</button><span class="ncl-mono" data-zoomval>100%</span><button type="button" data-zoom="in" aria-label="Zoom in">+</button>
+            <button type="button" class="txt" data-zoom="art" title="Zoom in on the artwork">Artwork</button><button type="button" class="txt" data-zoom="bed" title="Show the whole bed">Bed</button>
+          </div></div>
           <div class="ncl-ov br"><span class="ncl-tag ncl-mono">Bed ${n(bedSize()[0], 0)} × ${n(bedSize()[1], 0)} ${U()}</span></div>
         </div></div>
       </div>`;
@@ -425,15 +435,51 @@ export function mountApp(root, host) {
     if (note) note.textContent = `${n(placedSize()[0])} × ${n(placedSize()[1])} ${U()} at X ${n(b.x0)} Y ${n(b.y0)}`;
   }
 
+  // The part of the bed the drawing shows: the whole bed at 100%, closer in about S.view.cx/cy (bed coordinates).
+  const MAXZOOM = 40;
+  function setView(el) {
+    const [W, H] = bedSize(), pad = Math.max(W, H) * 0.06, v = S.view;
+    const X = -pad, Y = -H - pad * 0.5, VW = W + pad * 1.5, VH = H + pad * 1.6;
+    v.k = Math.max(1, Math.min(MAXZOOM, v.k));
+    if (v.k === 1) { el.setAttribute('viewBox', `${X} ${Y} ${VW} ${VH}`); }
+    else {
+      const w = VW / v.k, h = VH / v.k;
+      // the middle stays where the view does not leave the drawing
+      v.cx = Math.max(X + w / 2, Math.min(X + VW - w / 2, v.cx));
+      v.cy = Math.max(-(Y + VH) + h / 2, Math.min(-Y - h / 2, v.cy));
+      el.setAttribute('viewBox', `${v.cx - w / 2} ${-v.cy - h / 2} ${w} ${h}`);
+    }
+    const val = root.querySelector('[data-zoomval]');
+    if (val) val.textContent = `${Math.round(v.k * 100)}%`;
+    return v.k;
+  }
+  const artMid = () => { const b = S.job?.bounds; if (!b) return null; const [x0, y0] = workToBed(b.x0, b.y0); return [x0 + b.w / 2, y0 + b.h / 2, b.w, b.h]; };
+  // Zoom by a factor about a bed point (the artwork when none is given: that is what is being placed).
+  function zoomBy(f, at) {
+    const v = S.view, a = artMid(), was = v.k;
+    const k = Math.max(1, Math.min(MAXZOOM, was * f));
+    if (was === 1 && !at && a) { v.cx = a[0]; v.cy = a[1]; }
+    else if (at) { v.cx = at[0] + (v.cx - at[0]) * was / k; v.cy = at[1] + (v.cy - at[1]) * was / k; }
+    v.k = k; drawBed();
+  }
+  function zoomTo(what) {
+    const v = S.view, a = artMid(), [W, H] = bedSize();
+    if (what === 'bed' || !a) v.k = 1;
+    else { v.cx = a[0]; v.cy = a[1]; v.k = Math.max(1, Math.min(MAXZOOM, 0.5 * Math.min((W * 1.09) / Math.max(a[2], 1), (H * 1.126) / Math.max(a[3], 1)))); }
+    drawBed();
+  }
+
   // Bed view in bed coordinates (front-left corner = 0,0), SVG y flipped
   function drawBed() {
     const el = root.querySelector('[data-bed]');
     if (!el || !S.job) return;
     const [W, H] = bedSize();
-    const pad = Math.max(W, H) * 0.06;
-    el.setAttribute('viewBox', `${-pad} ${-H - pad * 0.5} ${W + pad * 1.5} ${H + pad * 1.6}`);
+    const pad0 = Math.max(W, H) * 0.06;
+    const k = setView(el);
+    // Labels and markers keep their size on screen; the grid gets finer as the view gets closer.
+    const pad = pad0 / k;
     const fy = (y) => -y;
-    const grid = W > 600 ? 100 : 50;
+    const grid = (W > 600 ? 100 : 50) / (k >= 8 ? 10 : k >= 3 ? 5 : 1);
     let html = `<rect x="0" y="${-H}" width="${W}" height="${H}" rx="${pad / 8}" fill="var(--ncl-bed)"/>`;
     for (let x = 0; x <= W + 1e-6; x += grid / 2) html += `<line x1="${x}" y1="0" x2="${x}" y2="${-H}" stroke="var(--ncl-grid)" stroke-width="${x % grid ? 0.5 : 1}" vector-effect="non-scaling-stroke"/>`;
     for (let y = 0; y <= H + 1e-6; y += grid / 2) html += `<line x1="0" y1="${fy(y)}" x2="${W}" y2="${fy(y)}" stroke="var(--ncl-grid)" stroke-width="${y % grid ? 0.5 : 1}" vector-effect="non-scaling-stroke"/>`;
@@ -553,6 +599,8 @@ export function mountApp(root, host) {
     if (d.bidir) { const L = layerById(d.bidir); L.bidir = !L.bidir; return changed(); }
     if (d.origin) { S.place.origin = d.origin; if (d.origin === 'bed') keepOnBed(); return changed(); }
     if (d.anchor) { const b = S.job?.bounds; S.place.anchor = +d.anchor; if (S.place.origin === 'bed' && b) [S.place.bx, S.place.by] = workToBed(...N.anchorOf(b, S.place.anchor)); return changed(); }
+    if (d.range) { S.m.maxS = +d.range; store.save('maxS', S.m.maxS); return changed(); }
+    if (d.zoom) { if (d.zoom === 'in') zoomBy(1.6); else if (d.zoom === 'out') zoomBy(1 / 1.6); else zoomTo(d.zoom); return; }
     if (d.rate) { sim.rate = +d.rate; root.querySelectorAll('[data-rate]').forEach((x) => x.classList.toggle('sel', x === t)); return; }
     switch (d.act) {
       case 'close': return close();
@@ -617,6 +665,8 @@ export function mountApp(root, host) {
   root.addEventListener('pointerdown', (e) => {
     const g = e.target.closest('[data-drag]');
     if (g) return dragArt(e, g);
+    const bedEl = e.target.closest('[data-bed]');
+    if (bedEl && S.view.k > 1) return panBed(e, bedEl);
     const bar = e.target.closest('[data-scrub]');
     if (bar) return scrub(e, bar);
   });
@@ -631,7 +681,8 @@ export function mountApp(root, host) {
     const move = (ev) => {
       const p = pt(ev);
       S.place.origin = 'bed';
-      S.place.bx = Math.round((ax0 + p[0] - start[0]) * 2) / 2; S.place.by = Math.round((ay0 + p[1] - start[1]) * 2) / 2;
+      const snap = S.view.k >= 4 ? 10 : 2; // 0.5 mm steps, 0.1 mm zoomed in close
+      S.place.bx = Math.round((ax0 + p[0] - start[0]) * snap) / snap; S.place.by = Math.round((ay0 + p[1] - start[1]) * snap) / snap;
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; refreshJob(); drawBed(); updatePlaceFields(); });
     };
     const up = () => { svgEl.removeEventListener('pointermove', move); svgEl.removeEventListener('pointerup', up); svgEl.removeEventListener('pointercancel', up); render(); };
@@ -639,6 +690,27 @@ export function mountApp(root, host) {
     svgEl.addEventListener('pointerup', up);
     svgEl.addEventListener('pointercancel', up);
   }
+  // Zoomed in, a drag off the artwork moves the view.
+  function panBed(e, svgEl) {
+    const pt = (ev) => { const p = svgEl.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; const q = p.matrixTransform(svgEl.getScreenCTM().inverse()); return [q.x, -q.y]; };
+    const start = pt(e);
+    svgEl.setPointerCapture(e.pointerId);
+    const move = (ev) => { const p = pt(ev); S.view.cx -= p[0] - start[0]; S.view.cy -= p[1] - start[1]; setView(svgEl); };
+    const up = () => { svgEl.removeEventListener('pointermove', move); svgEl.removeEventListener('pointerup', up); svgEl.removeEventListener('pointercancel', up); drawBed(); };
+    svgEl.addEventListener('pointermove', move);
+    svgEl.addEventListener('pointerup', up);
+    svgEl.addEventListener('pointercancel', up);
+  }
+  // The wheel zooms the bed in on the point under the pointer.
+  root.addEventListener('wheel', (e) => {
+    const svgEl = e.target.closest('[data-bed]');
+    if (!svgEl) return;
+    e.preventDefault();
+    const p = svgEl.createSVGPoint(); p.x = e.clientX; p.y = e.clientY;
+    const q = p.matrixTransform(svgEl.getScreenCTM().inverse());
+    if (S.view.k === 1) { S.view.cx = bedSize()[0] * 0.5 + Math.max(...bedSize()) * 0.015; S.view.cy = bedSize()[1] * 0.5 - Math.max(...bedSize()) * 0.033; }
+    zoomBy(Math.exp(-(e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY) * 0.002), [q.x, -q.y]);
+  }, { passive: false });
   function scrub(e, bar) {
     const at = (x) => { const r = bar.getBoundingClientRect(); if (r.width) sim.seek(((x - r.left) / r.width) * sim.total); };
     const was = sim.playing;

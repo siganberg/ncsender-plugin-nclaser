@@ -173,6 +173,11 @@
   .ncl-tools { display: flex; gap: 8px; flex-wrap: wrap; }
   .ncl-icon-btn { width: 44px !important; height: 44px !important; padding: 0 !important; border: 0 !important; border-radius: 10px !important; background: var(--color-surface) !important; color: var(--color-text-primary) !important; display: inline-flex; align-items: center; justify-content: center; }
   .ncl-icon-btn.on { background: color-mix(in srgb, var(--color-accent) 16%, var(--color-surface)) !important; color: var(--color-accent) !important; }
+  .ncl-zoom { display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--color-surface) 88%, transparent); backdrop-filter: blur(6px); }
+  .ncl-zoom button { min-width: 40px; height: 40px; padding: 0 !important; border: 0 !important; border-radius: 8px !important; background: transparent !important; color: var(--color-text-primary) !important; font-size: 20px; font-weight: 600; cursor: pointer; }
+  .ncl-zoom button.txt { padding: 0 12px !important; font-size: 13px; }
+  .ncl-zoom button:hover { background: var(--color-surface-muted) !important; }
+  .ncl-zoom span { min-width: 52px; text-align: center; font-size: 12px; color: var(--color-text-secondary); }
   .ncl-art { cursor: grab; }
   .ncl-art.drag { cursor: grabbing; }
 
@@ -227,7 +232,7 @@
 <script>
 (function () {
   var PORT = __SERVER_PORT__;
-  var BUILD = '0.1.0-mw1ft9bj';
+  var BUILD = '0.1.0-mxh8uk66';
   var base = window.ncSender && typeof window.ncSender.getApiBaseUrl === 'function' ? window.ncSender.getApiBaseUrl(PORT) : '';
   var file = function (name) { return base + '/api/plugins/com.ncsender.nclaser/icon?file=' + encodeURIComponent(name); };
   var root = document.getElementById('ncl-root');
