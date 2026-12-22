@@ -516,7 +516,7 @@ export function mountApp(root, host) {
   // ---------- step 4 ----------
   function stepPreview() {
     const st = S.job.stats;
-    const lm = S.m.laserMode === false ? hint('bad', ICONS.warn, 'Laser mode is off ($32=0). Turn it on in the firmware settings before running: without it the machine stops at every corner and the beam can scorch.') : '';
+    const lm = S.m.laserMode === false ? hint('bad', ICONS.warn, 'Laser mode is off ($32=0). Load the laser before running: in ncSender Pro hold the Laser button, in ncSender switch Laser Mode on. Without it the machine stops at every corner and the beam can scorch.') : '';
     const b = S.job.bounds;
     const off = (() => { const [x0, y0] = workToBed(b.x0, b.y0), [W, H] = bedSize(); return S.m.travel && (x0 < 0 || y0 < 0 || x0 + b.w > W || y0 + b.h > H); })();
     return `
